@@ -113,6 +113,8 @@ them from the △ menu. Copying can be cancelled with ○, and deleting always a
 **Settings** is laid out like the PS5's settings pages. From there you can change ARK's options (CPU speed,
 extra memory, caches, USB charging and more), turn plugins on and off, connect over USB, restart, shut down,
 jump to the XMB or open ARK's recovery menu.
+*Settings → System → Date and time* sets the PSP's clock: ← → pick the field, ↑ ↓ change it and ✕ saves
+(it needs ARK, so not in PPSSPP).
 
 *Settings → Theme* has the colours of the PS5 console covers (Midnight Black, Cosmic Red, Nova Pink, Starlight
 Blue, Galactic Purple, Volcanic Red, Cobalt Blue, Sterling Silver and the Chroma colours). It also has the look
