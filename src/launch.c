@@ -32,7 +32,6 @@
 
 #define UMD_EBOOT_BIN "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN"
 #define UMD_EBOOT_OLD "disc0:/PSP_GAME/SYSDIR/EBOOT.OLD"
-#define UMD_BOOT_BIN  "disc0:/PSP_GAME/SYSDIR/BOOT.BIN"
 
 /* LoadExec läser sökvägarna efter att vi anropat den – håll dem statiska. */
 static char s_path[256];
@@ -80,18 +79,15 @@ static void launch_iso(const char *game_id)
     if (installed_file(game_id, "PBOOT.PBP", s_argp, sizeof(s_argp))) {
         apitype = on_ef0() ? ISO_PBOOT_RUNLEVEL_GO : ISO_PBOOT_RUNLEVEL;
     } else {
+        /* Som arkMenu och XMB: EBOOT.OLD om ISO:n är patchad, annars EBOOT.BIN – aldrig
+         * BOOT.BIN. Fan-översättningar patchar ofta bara EBOOT.BIN, och deras BOOT.BIN är
+         * då det oöversatta originalet som hänger sig på första laddningsskärmen (issue #52). */
         IsoReader r;
         IsoFile f;
-        u32 magic = 0;
         strcpy(s_argp, UMD_EBOOT_BIN);
         if (iso_open(&r, s_path) >= 0) {
-            if (iso_find(&r, "PSP_GAME/SYSDIR/EBOOT.OLD", &f)) {
+            if (iso_find(&r, "PSP_GAME/SYSDIR/EBOOT.OLD", &f))
                 strcpy(s_argp, UMD_EBOOT_OLD);
-            } else if (iso_find(&r, "PSP_GAME/SYSDIR/BOOT.BIN", &f) && f.size >= 4) {
-                iso_read(&r, &magic, sizeof(magic), f.offset);
-                if (magic != 0)
-                    strcpy(s_argp, UMD_BOOT_BIN);
-            }
             iso_close(&r);
         }
     }
