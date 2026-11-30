@@ -15,6 +15,15 @@ startar PSP:n direkt i psp5 i stället för XMB.
 - **Tillbaka till arkMenu:** kopiera `ARK_01234/VBOOT_ARKMENU.PBP` till `VBOOT.PBP` (kopia finns även i `backup/`).
 - En ARK-uppdatering kan skriva över `VBOOT.PBP` – kopiera då in `dist/PSP/GAME/PSP5/EBOOT.PBP` som `VBOOT.PBP` igen.
 
+## Version 2.1.5
+
+Buggfix efter 2.1.4 (issue #52).
+
+- **Översatta spel hängde sig på första laddningsskärmen (#52):** psp5 startade `PSP_GAME/SYSDIR/BOOT.BIN` när den
+  inte var tom. XMB och ARK:s arkMenu startar alltid `EBOOT.BIN` (eller `EBOOT.OLD` om ISO:n är patchad).
+  Fan-översättningar patchar ofta bara `EBOOT.BIN`, så psp5 startade det oöversatta originalet tillsammans med de
+  översatta filerna. Nu väljer psp5 startfil på samma sätt som ARK och XMB.
+
 ## Version 2.1.4
 
 Buggfix efter 2.1.3 (issue #50).
