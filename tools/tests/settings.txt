@@ -1,4 +1,6 @@
-wait 150
+wait 30
+press cross
+wait 220
 shot 01-main
 press triangle
 wait 40

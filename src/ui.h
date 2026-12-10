@@ -19,6 +19,7 @@ typedef struct {
     const EntryList *list;
     LoaderView views[TAB_COUNT]; /* Spel / Appar / Bibliotek (Musik har egen lista, se music.h) */
     int tab;
+    int layout;          /* g_layout som flikarna är byggda för – ui_update bygger om när den ändras */
     int sel[TAB_COUNT];  /* position i respektive flik */
     float pos;           /* animerad scrollposition i aktiv flik */
     float tab_anim;      /* 0→1 efter flikbyte */
@@ -73,8 +74,12 @@ typedef struct {
 
     /* omslag till låten som spelas */
     Texture *cover;
+    Texture *cover_big;  /* COVER_BIG, bara medan helskärmsvyn är öppen */
     int cover_for;       /* låtens index, -1 = inget */
+    int cover_got;       /* 1 = litet omslag hämtat, 2 = stort begärt */
     float cover_fade;
+    int music_full;      /* helskärmsvyn "Spelas nu" (START i Musik) */
+    int music_from;      /* klassisk layout: fliken man kom från – ○ i Musik går tillbaka dit */
 
     /* bilder (TAB_PICTURES) */
     int pic_sel;

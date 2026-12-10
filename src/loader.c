@@ -28,7 +28,7 @@ static Texture *volatile s_bg_logo; /* PIC0, laddas tillsammans med bakgrunden *
 static volatile int s_bg_index = -1;
 
 /* omslaget till låten som spelas (index i musiklistan) – samma mönster som bakgrunden */
-static volatile int s_cov_want = -1;
+static volatile int s_cov_want = -1; /* track * 2 + big i en int, så att tråden läser båda på en gång */
 static volatile int s_cov_done;
 static Texture *volatile s_cov_tex;
 static volatile int s_cov_index = -1;
@@ -81,10 +81,10 @@ static int load_cover(void)
     if (s_cov_done)
         return 0;
     int want = s_cov_want;
-    const Track *t = want >= 0 ? music_track(want) : NULL;
+    const Track *t = want >= 0 ? music_track(want >> 1) : NULL;
     if (!t)
         return 0;
-    s_cov_tex = art_load_cover(t->path, t->album);
+    s_cov_tex = art_load_cover(t->path, t->album, (want & 1) ? COVER_BIG : COVER_SIZE);
     s_cov_index = want;
     s_cov_done = 1;
     return 1;
@@ -206,16 +206,17 @@ int loader_take_bg(int *list_index, Texture **tex, Texture **logo)
     return 1;
 }
 
-void loader_request_cover(int track)
+void loader_request_cover(int track, int big)
 {
-    s_cov_want = track;
+    s_cov_want = track >= 0 ? track * 2 + !!big : -1;
 }
 
-int loader_take_cover(int *track, Texture **tex)
+int loader_take_cover(int *track, int *big, Texture **tex)
 {
     if (!s_cov_done)
         return 0;
-    *track = s_cov_index;
+    *track = s_cov_index >> 1;
+    *big = s_cov_index & 1;
     *tex = s_cov_tex;
     s_cov_tex = NULL;
     if (s_cov_want == s_cov_index) /* uppfyllt – se loader_take_bg */

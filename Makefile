@@ -17,7 +17,7 @@ ARKCTRL = -larkctrl
 endif
 
 LIBS = -lintrafont -lpng -ljpeg -lcisoread -llz4 -lz -lm \
-       -lpspmp3 -lpspaudiocodec -lpspmpeg -lpspatrac3 -lpspgu -lpspumd -lpsprtc -lpsppower -lpsputility -lpspusb -lpspusbstor -lpspaudio \
+       -lpspmp3 -lpspaudiocodec -lpspmpeg -lpspatrac3 -lpspgu -lpspumd -lpsprtc -lpsppower -lpsputility -lpsphprm -lpspusb -lpspusbstor -lpspaudio \
        -lpspsystemctrl_user $(ARKCTRL) -lpspkubridge
 
 BUILD_PRX = 1

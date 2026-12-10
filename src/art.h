@@ -29,9 +29,10 @@ Texture *art_load_bg(const Entry *e);
 Texture *art_load_logo(const Entry *e);
 
 #define COVER_SIZE 64
-/* Omslag till en låt (8888, COVER_SIZE i kvadrat): ur ID3-taggen, annars cover.jpg/folder.jpg
- * m.fl. i albummappen. Sparas i cache/ per album. NULL om det inte finns något. */
-Texture *art_load_cover(const char *mp3_path, const char *album);
+#define COVER_BIG 180 /* helskärmsvyn "Spelas nu" (START i Musik) */
+/* Omslag till en låt (8888, size i kvadrat, COVER_SIZE eller COVER_BIG): ur ID3-taggen, annars
+ * cover.jpg/folder.jpg m.fl. i albummappen. Sparas i cache/ per album och storlek. NULL om det inte finns något. */
+Texture *art_load_cover(const char *mp3_path, const char *album, int size);
 
 /* Läser en fil ur spelet (offset/storlek i PBP eller ISO), eller PSP_GAME/<umd_name> på
  * UMD-skivan. Nyallokerad buffert (free), NULL om den saknas eller är större än max_size. */

@@ -61,7 +61,9 @@
 
 #define BG_DELAY   0.18f /* stå still så här länge innan bakgrunden laddas */
 #define BG_FADE    3.5f  /* övertoningshastighet (1/s) */
-#define LAUNCH_LEN 0.45f
+#define LAUNCH_LEN 0.45f /* kortet växer till helskärm */
+#define LAUNCH_HOLD 1.0f /* … står kvar i helskärm, som på PS5 … */
+#define LAUNCH_FADE 0.35f /* … och tonar till svart */
 #define PREVIEW_DELAY 0.9f /* stå still så här länge innan spelets video och musik startar */
 #define SEEK_HOLD  0.35f /* så länge ← / → hålls innan musiken spolar */
 
@@ -84,8 +86,13 @@ static u32 with_alpha(u32 c, float a)
     return COLOR_ALPHA(c, (int)(((c >> 24) & 0xFF) * clampf(a, 0, 1)));
 }
 
+/* Klassisk layout (Inställningar → Tema → Menylayout): textflikarna från 2.0, Spel · Appar · Bibliotek ·
+ * Musik · Media. Annars PS5-layouten (2.1+): Spel och Media, Sök och Inställningar som ikoner. */
+static int classic(void) { return g_layout == 1; }
+
 /* --- senast spelat, egen ordning och fästa spel ---
- * <data>/played.txt (senast spelat först), order.txt (egen ordning, Flytta) och pins.txt: en nyckel
+ * <data>/played.txt (senast spelat först), order.txt (egen ordning, Flytta), pins.txt och moved.txt
+ * (klassisk layout: kort flyttade mellan Spel och Appar, samma fil som i 2.0): en nyckel
  * (entry_cover_key) per rad.
  * I minnet ligger de i s_meta, parallellt med spellistan. */
 
@@ -93,6 +100,7 @@ typedef struct {
     u32 played; /* högre = spelat senare, 0 = aldrig */
     int rank;   /* plats i egen ordning (1 = först), 0 = ingen */
     u8 pinned;
+    u8 moved;   /* klassisk layout: i den andra fliken (Spel ↔ Appar) än typen säger */
 } Meta;
 
 static Meta *s_meta;
@@ -193,6 +201,7 @@ static void set_rank(int i, int line, int lines)
         s_meta[i].rank = line + 1;
 }
 static void set_pinned(int i, int line, int lines) { s_meta[i].pinned = 1; }
+static void set_moved(int i, int line, int lines) { s_meta[i].moved = 1; }
 
 static void meta_load(const EntryList *l)
 {
@@ -205,6 +214,7 @@ static void meta_load(const EntryList *l)
     keyfile_apply(l, "played.txt", set_played);
     keyfile_apply(l, "order.txt", set_rank);
     keyfile_apply(l, "pins.txt", set_pinned);
+    keyfile_apply(l, "moved.txt", set_moved);
 }
 
 /* Skriver nycklarna för listindexen idx[0..n) till <data>/<name>, en per rad */
@@ -240,18 +250,20 @@ static int cmp_rank(const void *a, const void *b)
     return x != y ? x - y : *(const int *)a - *(const int *)b;
 }
 
-/* Sparar played.txt, order.txt eller pins.txt ur s_meta. UMD-skivan sparas aldrig. */
-enum { META_PLAYED, META_ORDER, META_PINS };
+/* Sparar played.txt, order.txt, pins.txt eller moved.txt ur s_meta. UMD-skivan sparas aldrig. */
+enum { META_PLAYED, META_ORDER, META_PINS, META_MOVED };
 static void meta_save(const EntryList *l, int which)
 {
+    static const char *const names[] = { "played.txt", "order.txt", "pins.txt", "moved.txt" };
     int *idx = s_meta ? malloc((l->count ? l->count : 1) * sizeof(int)) : NULL;
     if (!idx)
         return;
     int n = 0;
     for (int i = 0; i < l->count; i++) {
         const Meta *m = &s_meta[i];
-        if (l->items[i].type != ENTRY_UMD &&
-            (which == META_PLAYED ? m->played > 0 : which == META_ORDER ? m->rank > 0 : m->pinned))
+        int on = which == META_PLAYED ? m->played > 0 : which == META_ORDER ? m->rank > 0
+               : which == META_PINS ? m->pinned : m->moved;
+        if (l->items[i].type != ENTRY_UMD && on)
             idx[n++] = i;
     }
     if (which == META_PLAYED) {
@@ -261,7 +273,7 @@ static void meta_save(const EntryList *l, int which)
     } else if (which == META_ORDER) {
         qsort(idx, n, sizeof(int), cmp_rank);
     }
-    keyfile_write(l, which == META_PLAYED ? "played.txt" : which == META_ORDER ? "order.txt" : "pins.txt", idx, n);
+    keyfile_write(l, names[which], idx, n);
     free(idx);
 }
 
@@ -358,9 +370,13 @@ static int cmp_recent(const void *a, const void *b)
     return cmp_name(a, b);
 }
 
-/* Spel-raden: UMD-skivan, fästa spel, sedan senast spelat. Aldrig spelade: nyaste mappen först
- * (som XMB). Lika: listans ordning (A–Ö). Flyttade kort (egen ordning) går före: bland fästa
- * alltid, bland ofästa bara när raden visar alla spel – annars styr senast spelat. */
+/* Alla spel i raden: inställningen (issue #30) – och alltid i den klassiska layouten, som i 2.0 */
+static int all_games(void) { return g_all_games || classic(); }
+
+/* Spel-raden (och Appar i den klassiska layouten): UMD-skivan, fästa spel, sedan senast spelat.
+ * Aldrig spelade: nyaste mappen först (som XMB). Lika: listans ordning (A–Ö). Flyttade kort (egen
+ * ordning) går före: bland fästa alltid, bland ofästa bara när raden visar alla spel – annars styr
+ * senast spelat. */
 #define RECENT_GAMES 8 /* ofästa spel i raden – resten finns i Spelbiblioteket */
 static int cmp_row(const void *a, const void *b)
 {
@@ -371,7 +387,7 @@ static int cmp_row(const void *a, const void *b)
         return x->type == ENTRY_UMD ? -1 : 1;
     if (mx->pinned != my->pinned)
         return mx->pinned ? -1 : 1;
-    if ((mx->pinned || g_all_games) && mx->rank != my->rank) /* utan plats (nya spel) sist */
+    if ((mx->pinned || all_games()) && mx->rank != my->rank) /* utan plats (nya spel) sist */
         return (u32)(mx->rank - 1) < (u32)(my->rank - 1) ? -1 : 1;
     if (mx->played != my->played)
         return mx->played > my->played ? -1 : 1;
@@ -404,6 +420,22 @@ static int is_dupe(const EntryList *l, int i)
     return 0;
 }
 
+/* Fliken kortet hör till i raden. Klassisk layout (som 2.0): homebrew hamnar under Appar – utom i en
+ * kategorimapp med prefixet g_ (spel, t.ex. GBA-spel som EBOOT) – och s_ lägger allt under Appar.
+ * □ → Flytta till Spel/Appar byter sedan för ett enskilt kort. PS5-layouten: allt i Spel-raden.
+ * UMD-skivan står alltid först i Spel (den kan ha samma nyckel som ett flyttat ISO). */
+static int row_tab(const Entry *e, int i)
+{
+    if (!classic() || e->type == ENTRY_UMD)
+        return TAB_GAMES;
+    int app = e->type == ENTRY_HOMEBREW;
+    if (!strncasecmp(e->category, "g_", 2))
+        app = 0;
+    else if (!strncasecmp(e->category, "s_", 2))
+        app = 1;
+    return app != meta(i)->moved ? TAB_APPS : TAB_GAMES;
+}
+
 static void build_views(Ui *ui)
 {
     collect_cats(ui->list);
@@ -411,11 +443,11 @@ static void build_views(Ui *ui)
     for (int i = 0; i < ui->list->count; i++) {
         if (is_dupe(ui->list, i))
             continue;
-        int c = cat_of(&ui->list->items[i]);
-        s_cat_n[TAB_GAMES][c]++;
+        int c = cat_of(&ui->list->items[i]), t = row_tab(&ui->list->items[i], i);
+        s_cat_n[t][c]++;
         s_cat_n[TAB_LIBRARY][c]++;
         if (c) { /* "Alla" räknar även spelen i kategorierna (issue #39) */
-            s_cat_n[TAB_GAMES][0]++;
+            s_cat_n[t][0]++;
             s_cat_n[TAB_LIBRARY][0]++;
         }
     }
@@ -429,16 +461,19 @@ static void build_views(Ui *ui)
         if (is_dupe(ui->list, i))
             continue;
         const Entry *e = &ui->list->items[i];
-        int c = cat_of(e);
-        LoaderView *v = &ui->views[TAB_GAMES];
-        /* UMD-skivan syns i alla kategorier; alla spel och appar ligger i Games-raden som på PS5 */
-        if (v->idx && (!ui->cat[TAB_GAMES] || c == ui->cat[TAB_GAMES] || e->type == ENTRY_UMD))
+        int c = cat_of(e), t = row_tab(e, i);
+        LoaderView *v = &ui->views[t];
+        /* UMD-skivan syns i alla kategorier; alla spel och appar ligger i Games-raden som på PS5
+         * (den klassiska layouten delar dem på Spel och Appar, row_tab) */
+        if (v->idx && (!ui->cat[t] || c == ui->cat[t] || e->type == ENTRY_UMD))
             v->idx[v->count++] = i;
         LoaderView *lib = &ui->views[TAB_LIBRARY];
         if (lib->idx && (!ui->cat[TAB_LIBRARY] || c == ui->cat[TAB_LIBRARY] || e->type == ENTRY_UMD))
             lib->idx[lib->count++] = i;
     }
     s_sort_list = ui->list;
+    if (ui->views[TAB_APPS].idx) /* tom utom i den klassiska layouten */
+        qsort(ui->views[TAB_APPS].idx, ui->views[TAB_APPS].count, sizeof(int), cmp_row);
     LoaderView *g = &ui->views[TAB_GAMES];
     if (g->idx) {
         qsort(g->idx, g->count, sizeof(int), cmp_row);
@@ -446,7 +481,7 @@ static void build_views(Ui *ui)
         while (keep < g->count && (ui->list->items[g->idx[keep]].type == ENTRY_UMD || meta(g->idx[keep])->pinned))
             keep++;
         /* i en vald kategori syns alla dess spel – gränsen gäller bara "Alla" (issue #39) */
-        if (!g_all_games && !ui->cat[TAB_GAMES] && g->count > keep + RECENT_GAMES)
+        if (!all_games() && !ui->cat[TAB_GAMES] && g->count > keep + RECENT_GAMES)
             g->count = keep + RECENT_GAMES;
     }
     sort_library(ui);
@@ -473,6 +508,8 @@ static void switch_tab(Ui *ui, int tab)
         return;
     if (tab == TAB_SEARCH) /* ○ i sökningen går tillbaka hit */
         ui->search_from = ui->tab;
+    if (tab == TAB_MUSIC) /* klassisk layout: likaså ○ i Musik */
+        ui->music_from = ui->tab;
     ui->tab = tab;
     ui->tab_anim = 0;
     sound_play(SND_SWIPE);
@@ -521,12 +558,33 @@ static void utf8_pop(char *s)
 
 enum { MEDIA_SENSME = 3, MEDIA_N }; /* Media-raden: Musik, Bilder, Videor, SensMe */
 
+/* Den klassiska layouten har Musik som egen flik: dess Media-rad börjar med Bilder. sel[TAB_MEDIA] är
+ * platsen i raden, kortets sort (0 = Musik … MEDIA_SENSME) är media_first() + platsen. */
+static int media_first(void) { return classic() ? 1 : 0; }
+static int media_kind(const Ui *ui)
+{
+    return media_first() + (int)clampf(ui->sel[TAB_MEDIA], 0, MEDIA_N - 1 - media_first());
+}
+
+/* PS5-layouten: Spelbibliotekskortet längst till höger i Spel-raden (i den klassiska är biblioteket en flik) */
+static int library_card(const Ui *ui) { return !classic() && ui->tab == TAB_GAMES; }
+
+/* Fliken i toppraden som ui->tab hör till: Bilder och Videor öppnas från Media, i PS5-layouten även
+ * Musik – och där öppnas biblioteket från Spel-raden */
+static int top_tab(const Ui *ui)
+{
+    int t = ui->tab;
+    if (t == TAB_PICTURES || t == TAB_VIDEO || (!classic() && t == TAB_MUSIC))
+        return TAB_MEDIA;
+    return !classic() && t == TAB_LIBRARY ? TAB_GAMES : t;
+}
+
 static int label_key(const Ui *ui)
 {
-    if (ui->tab == TAB_GAMES && view(ui)->count && ui->sel[TAB_GAMES] == view(ui)->count)
+    if (library_card(ui) && view(ui)->count && ui->sel[TAB_GAMES] == view(ui)->count)
         return -3; /* Spelbibliotekskortet längst till höger */
     if (ui->tab == TAB_MEDIA)
-        return -10 - ui->sel[TAB_MEDIA];
+        return -10 - media_kind(ui);
     return ui_selected(ui);
 }
 
@@ -543,9 +601,8 @@ static void fit_label(Ui *ui)
     }
     if (ui->tab == TAB_MEDIA) {
         static const StrId media_names[MEDIA_N] = { S_TAB_MUSIC, S_TAB_PICTURES, S_TAB_VIDEO, S_TAB_SENSME };
-        int m = clampf(ui->sel[TAB_MEDIA], 0, MEDIA_N - 1);
         ui->label_size = 0.78f;
-        snprintf(ui->label, sizeof(ui->label), "%s", L(media_names[m]));
+        snprintf(ui->label, sizeof(ui->label), "%s", L(media_names[media_kind(ui)]));
         return;
     }
     if (key < 0)
@@ -642,13 +699,15 @@ void ui_init(Ui *ui, const EntryList *list, int confirm_circle, int can_launch)
     ui->tab_anim = 1;
     ui->accent[0] = ui->accent[1] = ui->accent[2] = 120;
     ui->cat_bg_for = -1;
+    ui->layout = g_layout;
     collect_cats(list); /* last_load letar kategorierna med namn */
     meta_load(list);    /* fästa spel, senast spelat och egen ordning – före sorteringen */
     char keys[TAB_MUSIC][80] = { "" };
     int had_last = last_load(ui, keys);
     build_views(ui);
-    if (!had_last || ui->tab == TAB_APPS)
-        ui->tab = TAB_GAMES;
+    /* Appar finns bara i den klassiska layouten – där börjar psp5 i Appar om det inte finns några spel (2.0) */
+    if (!had_last || (!classic() && ui->tab == TAB_APPS))
+        ui->tab = classic() && !ui->views[TAB_GAMES].count && ui->views[TAB_APPS].count ? TAB_APPS : TAB_GAMES;
     char key[80];
     for (int t = 0; t < TAB_MUSIC; t++)
         for (int p = 0; keys[t][0] && p < ui->views[t].count; p++) {
@@ -722,18 +781,36 @@ void ui_relist(Ui *ui, int removed_front, int added_front)
         loader_set_view(view(ui));
 }
 
+/* Menylayouten har bytts i inställningarna: bygg om Spel (och Appar) och se till att flik och
+ * markering finns i den nya layouten. Körs medan inställningarna är öppna, utan knappar. */
+static void relayout(Ui *ui)
+{
+    int kind = (ui->layout == 1 ? 1 : 0) + ui->sel[TAB_MEDIA]; /* Media-raden: samma kort om det finns */
+    ui->layout = g_layout;
+    ui->sel[TAB_MEDIA] = clampf(kind - media_first(), 0, MEDIA_N - 1 - media_first());
+    if (!classic() && ui->tab == TAB_APPS) /* Appar finns bara i den klassiska layouten */
+        ui->tab = TAB_GAMES;
+    if (!classic() && ui->search_from == TAB_APPS)
+        ui->search_from = TAB_GAMES;
+    ui_relist(ui, 0, 0);
+    ui->pos = ui->sel[ui->tab]; /* bytet syns inte (inställningarna ligger över) – ingen glidning efteråt */
+}
+
 /* □-menyn för valt kort: Fäst, Flytta (i Spel-raden: fästa kort, eller alla när raden visar
- * alla spel – issue #31) och i biblioteket sorteringen */
-enum { MI_PIN, MI_MOVE, MI_SORT };
+ * alla spel – issue #31), i biblioteket sorteringen och i den klassiska layouten Flytta till
+ * Spel/Appar (som i 2.0) */
+enum { MI_PIN, MI_MOVE, MI_SORT, MI_TAB };
 
 static int menu_items(const Ui *ui, int out[3])
 {
-    int n = 0;
+    int n = 0, row = ui->tab == TAB_GAMES || ui->tab == TAB_APPS;
     out[n++] = MI_PIN;
-    if (ui->tab == TAB_GAMES && s_meta && (g_all_games || meta(ui_selected(ui))->pinned))
+    if (row && s_meta && (all_games() || meta(ui_selected(ui))->pinned))
         out[n++] = MI_MOVE;
     if (ui->tab == TAB_LIBRARY)
         out[n++] = MI_SORT;
+    if (row && classic())
+        out[n++] = MI_TAB;
     return n;
 }
 
@@ -751,6 +828,7 @@ static const char *menu_label(const Ui *ui, int k, char *buf, int size)
     switch (items[k]) {
     case MI_PIN:  return L(meta(ui_selected(ui))->pinned ? S_UNPIN : S_PIN);
     case MI_MOVE: return L(S_F_MOVE);
+    case MI_TAB:  return L(ui->tab == TAB_APPS ? S_MOVE_TO_GAMES : S_MOVE_TO_APPS);
     }
     snprintf(buf, size, "%s: %s", L(S_SORT), L(ui->lib_sort ? S_SORT_RECENT : S_SORT_NAME));
     return buf;
@@ -777,7 +855,7 @@ static void start_arrange(Ui *ui)
     s_sort_list = ui->list;
     qsort(idx, s_meta_n, sizeof(int), cmp_row);
     for (int k = 0; k < s_meta_n; k++) /* ofästa bara när raden visar alla – annars styr senast spelat */
-        if (s_meta[idx[k]].pinned || g_all_games)
+        if (s_meta[idx[k]].pinned || all_games())
             s_meta[idx[k]].rank = k + 1;
     free(idx);
     resort(ui);
@@ -840,6 +918,23 @@ static void menu_choose(Ui *ui)
     case MI_SORT: /* menyn står kvar – nästa tryck nästa sortering */
         toggle_sort(ui);
         break;
+    case MI_TAB: { /* till den andra fliken – markeringen står kvar på samma plats, som i 2.0 */
+        if (!s_meta) {
+            sound_play(SND_ERROR);
+            break;
+        }
+        int tab = ui->tab, old = ui->sel[tab];
+        meta(i)->moved ^= 1;
+        meta_save(ui->list, META_MOVED);
+        ui->menu_open = 0;
+        ui_relist(ui, 0, 0);
+        int n = ui->views[tab].count;
+        ui->sel[tab] = old < n ? old : (n ? n - 1 : 0);
+        ui->pos = ui->sel[tab] + 0.3f;
+        ui_toast(ui, L(tab == TAB_GAMES ? S_MOVED_TO_APPS : S_MOVED_TO_GAMES));
+        sound_play(SND_TOGGLE);
+        break;
+    }
     }
 }
 
@@ -860,7 +955,8 @@ void ui_free(Ui *ui)
     ui->cat_bg = NULL;
     ui->cat_bg_for = -1;
     tex_free(ui->cover);
-    ui->cover = NULL;
+    tex_free(ui->cover_big);
+    ui->cover = ui->cover_big = NULL;
     tex_free(ui->pic_tex);
     ui->pic_tex = NULL;
     ui->pic_tex_for = -1;
@@ -937,6 +1033,13 @@ static int step_wrap(const Ui *ui, int cur, int delta, int n)
     return (next % n + n) % n;
 }
 
+/* Startanimationens slut i ui->launch (0→1 = kortet växer). Sökningen har inget kort som
+ * växer: där tonar det till svart direkt, som förut. */
+static float launch_end(const Ui *ui)
+{
+    return ui->tab == TAB_SEARCH ? 1 : 1 + (LAUNCH_HOLD + LAUNCH_FADE) / LAUNCH_LEN;
+}
+
 static void update_background(Ui *ui, float dt)
 {
     int sel = g_theme_art ? ui_selected(ui) : -1; /* bilderna avstängda: bara temats yta */
@@ -976,25 +1079,36 @@ static void update_background(Ui *ui, float dt)
     }
 }
 
-/* Omslaget till låten som spelas: begärs när låten byts och tonas in när det är laddat */
+/* Omslaget till låten som spelas: begärs när låten byts och tonas in när det är laddat.
+ * Det stora (helskärmsvyn) begärs först när det lilla är hämtat – laddaren har en plats. */
 static void update_cover(Ui *ui, float dt)
 {
     int cur = music_current();
     if (cur != ui->cover_for) {
         tex_free(ui->cover);
-        ui->cover = NULL;
+        tex_free(ui->cover_big);
+        ui->cover = ui->cover_big = NULL;
         ui->cover_for = cur;
+        ui->cover_got = 0;
         ui->cover_fade = 0;
         if (cur >= 0)
-            loader_request_cover(cur);
+            loader_request_cover(cur, 0);
     }
-    int idx;
+    int idx, big;
     Texture *tex;
-    if (loader_take_cover(&idx, &tex)) {
-        if (idx == ui->cover_for && !ui->cover)
+    if (loader_take_cover(&idx, &big, &tex)) {
+        if (idx == ui->cover_for && !big && !(ui->cover_got & 1)) {
             ui->cover = tex;
-        else
+            ui->cover_got |= 1;
+        } else if (idx == ui->cover_for && big && !ui->cover_big) {
+            ui->cover_big = tex;
+        } else {
             tex_free(tex); /* låten hann bytas */
+        }
+    }
+    if (ui->music_full && cur >= 0 && ui->cover_got == 1 && ui->cover) { /* utan litet omslag finns inget stort */
+        loader_request_cover(cur, 1);
+        ui->cover_got |= 2;
     }
     if (ui->cover)
         ui->cover_fade = clampf(ui->cover_fade + dt * 4, 0, 1);
@@ -1069,7 +1183,8 @@ static void follow(int sel, int *target, float *scroll, float dt)
 
 /* Musikfliken: ↑↓ väljer, ✕ spelar eller pausar, □ blanda, ← → föregående/nästa låt,
  * △ växlar låtar → album → artister (✕ väljer, ○ tillbaka ett steg). En artist visar sina album
- * efter år, ett album sina låtar efter spårnummer (#53). */
+ * efter år, ett album sina låtar efter spårnummer (#53). START öppnar och stänger helskärmsvyn
+ * "Spelas nu" med stort omslag, där ✕ pausar låten som spelas och ○ stänger. */
 static void update_music(Ui *ui, const UiInput *in, float dt)
 {
     int n = music_count(), lo, hi, a0, a1;
@@ -1089,7 +1204,7 @@ static void update_music(Ui *ui, const UiInput *in, float dt)
     UiInput vert = *in; /* ← → ska inte upprepas när de hålls in */
     vert.held &= ~(PSP_CTRL_LEFT | PSP_CTRL_RIGHT);
     vert.lx = 128;
-    int move = step_input(ui, &vert, dt, 1) / 2;
+    int move = ui->music_full ? 0 : step_input(ui, &vert, dt, 1) / 2;
     if (move && ui->music_view == 2) {
         int next = step_wrap(ui, ui->artist_sel, move, s_nart + 1);
         if (next != ui->artist_sel) {
@@ -1112,8 +1227,15 @@ static void update_music(Ui *ui, const UiInput *in, float dt)
     if (ui->intro < 1)
         return;
     u32 back_btn = ui->confirm_circle ? PSP_CTRL_CROSS : PSP_CTRL_CIRCLE;
+    if ((in->pressed & PSP_CTRL_START) && (n || ui->music_full)) {
+        ui->music_full ^= 1;
+        sound_play(SND_TOGGLE);
+        return;
+    }
     if (in->pressed & back_btn) {
-        if (ui->music_view == 1 && ui->music_artist) { /* en artists album → artistlistan */
+        if (ui->music_full) {
+            ui->music_full = 0;
+        } else if (ui->music_view == 1 && ui->music_artist) { /* en artists album → artistlistan */
             ui->music_view = 2;
             ui->artist_sel = ui->music_artist;
         } else if (ui->music_view) { /* album- eller artistlistan → låtlistan */
@@ -1121,15 +1243,22 @@ static void update_music(Ui *ui, const UiInput *in, float dt)
         } else if (ui->music_album || ui->music_artist) { /* ett album eller en artist → albumlistan */
             ui->music_view = 1;
             ui->album_sel = ui->music_album;
-        } else {
-            switch_tab(ui, TAB_MEDIA);
+        } else { /* klassisk layout: Musik är en egen flik, inte ett kort i Media */
+            switch_tab(ui, classic() ? ui->music_from : TAB_MEDIA);
         }
         sound_play(SND_BACK);
         return;
     }
     if (!n)
         return;
-    if (in->pressed & PSP_CTRL_TRIANGLE) {
+    if ((in->pressed & PSP_CTRL_TRIANGLE) && ui->music_full) { /* upprepa: av → alla → en */
+        g_repeat = (g_repeat + 1) % 3;
+        config_save(g_data_dir);
+        char msg[64];
+        snprintf(msg, sizeof(msg), "%s: %s", L(S_REPEAT), L(g_repeat == 2 ? S_REPEAT_ONE : g_repeat ? S_ALL : S_OFF));
+        ui_toast(ui, msg);
+        sound_play(SND_TOGGLE);
+    } else if (in->pressed & PSP_CTRL_TRIANGLE) {
         ui->music_view = (ui->music_view + 1) % 3;
         ui->album_sel = ui->music_album;
         ui->artist_sel = ui->music_artist;
@@ -1176,9 +1305,13 @@ static void update_music(Ui *ui, const UiInput *in, float dt)
         ui_toast(ui, L(g_shuffle ? S_SHUFFLE_ON : S_SHUFFLE_OFF));
         sound_play(SND_TOGGLE);
     }
-    u32 confirm = (ui->confirm_circle ? PSP_CTRL_CIRCLE : PSP_CTRL_CROSS) | PSP_CTRL_START;
+    u32 confirm = ui->confirm_circle ? PSP_CTRL_CIRCLE : PSP_CTRL_CROSS; /* START öppnar helskärmsvyn */
     if (in->pressed & confirm) {
-        if (ui->music_view == 2) { /* öppnar artistens album (0 = alla album) */
+        if (ui->music_full && playing) { /* helskärmsvyn: låten som spelas, inte den valda i listan */
+            music_toggle_pause();
+        } else if (ui->music_full) {
+            music_play(music_current() >= 0 ? music_current() : ui->music_sel);
+        } else if (ui->music_view == 2) { /* öppnar artistens album (0 = alla album) */
             ui->music_artist = ui->artist_sel;
             ui->music_album = ui->album_sel = 0;
             ui->album_target = 0;
@@ -1756,10 +1889,15 @@ static int collect_search(const Ui *ui, int *out, int max_out)
 
 static void update_search(Ui *ui, const UiInput *in, float dt)
 {
-    int matches[512];
+    static int matches[512];
+    static LoaderView hits_view; /* laddaren hämtar träffarnas ikoner, inte förra flikens */
     int n = collect_search(ui, matches, 512);
     if (ui->search_sel >= n)
         ui->search_sel = n > 0 ? n - 1 : 0;
+    hits_view.idx = matches;
+    hits_view.count = n;
+    loader_set_view(&hits_view);
+    loader_focus(ui->search_sel);
 
     int move = step_input(ui, in, dt, 1);
     if (ui->search_focus == 0) {
@@ -1935,13 +2073,24 @@ static void update_categories(Ui *ui, const UiInput *in, float dt)
 
 /* --- Control Center (HOME eller SELECT) --- */
 
-enum { CC_MUSIC, CC_SCREENSHOT, CC_SLEEP, CC_USB, CC_FILES, CC_SETTINGS, CC_XMB, CC_RESTART, CC_OFF, CC_COUNT };
+enum {
+    CC_MUSIC, CC_SCREENSHOT, CC_BRIGHTNESS, CC_SLEEP, CC_USB, CC_FILES, CC_SETTINGS, CC_XMB, CC_RESTART, CC_OFF,
+    CC_COUNT
+};
 
 static const char *cc_label(int item)
 {
     switch (item) {
     case CC_MUSIC:      return L(music_state() == MUSIC_PLAYING ? S_PAUSE : S_PLAY);
     case CC_SCREENSHOT: return L(S_SCREENSHOT);
+    case CC_BRIGHTNESS: { /* "Ljusstyrka 3/4" – läses varje bildruta, så skärmknappen syns också */
+        static char buf[48];
+        int lv = sys_brightness();
+        if (lv < 0)
+            return L(S_BRIGHTNESS);
+        snprintf(buf, sizeof(buf), "%s %d/4", L(S_BRIGHTNESS), lv);
+        return buf;
+    }
     case CC_SLEEP:      return L(S_SLEEP);
     case CC_USB:        return L(S_USB_MODE);
     case CC_FILES:      return L(S_FILES);
@@ -2002,7 +2151,7 @@ static int update_cc(Ui *ui, const UiInput *in, float dt)
     }
     if (!(in->pressed & ok))
         return UI_NONE;
-    static const int actions[CC_COUNT] = { 0, 0, SA_SUSPEND, SA_USB, SA_FILES, 0, SA_XMB, SA_RESTART, SA_SHUTDOWN };
+    static const int actions[CC_COUNT] = { 0, 0, 0, SA_SUSPEND, SA_USB, SA_FILES, 0, SA_XMB, SA_RESTART, SA_SHUTDOWN };
     switch (ui->cc_sel) {
     case CC_MUSIC:
         if (music_current() >= 0 && music_state() != MUSIC_STOPPED)
@@ -2017,6 +2166,20 @@ static int update_cc(Ui *ui, const UiInput *in, float dt)
         ui->cc_anim = 0;
         osd_request_screenshot();
         return UI_NONE;
+    case CC_BRIGHTNESS: {
+        /* 1 → 2 → 3 → 4 → 1 som skärmknappen. Nekar systemet nivå 4 (den kräver nätadaptern)
+         * blir det nivå 1 i stället, så att knappen aldrig fastnar på 3. */
+        int cur = sys_brightness(), lv = cur > 0 ? sys_set_brightness(cur % 4 + 1) : -1;
+        if (cur == 3 && lv == 3)
+            lv = sys_set_brightness(1);
+        if (lv > 0 && lv != cur) {
+            sound_play(SND_TOGGLE);
+        } else { /* ingen ARK (t.ex. PPSSPP) eller så ändrades inget */
+            ui_toast(ui, L(S_UNAVAILABLE));
+            sound_play(SND_ERROR);
+        }
+        return UI_NONE;
+    }
     case CC_SETTINGS:
         ui->cc_open = 0;
         return UI_SETTINGS;
@@ -2045,11 +2208,13 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
     if (ui->toast_time > 0)
         ui->toast_time -= dt;
     media_poll(ui);
+    if (ui->layout != g_layout) /* bytt i inställningarna, som anropar ui_update varje bildruta */
+        relayout(ui);
 
     if (ui->launch >= 0) {
         preview_want(NULL, -1); /* spelets musik ska inte spela över startljudet */
         ui->launch += dt / LAUNCH_LEN;
-        return ui->launch >= 1 ? UI_LAUNCH : UI_NONE;
+        return ui->launch >= launch_end(ui) ? UI_LAUNCH : UI_NONE;
     }
     /* alternativmenyn: ✕ väljer, ○ eller □ stänger – resten av gränssnittet får inga knappar */
     ui->menu_anim = clampf(ui->menu_anim + (ui->menu_open ? 7 : -7) * dt, 0, 1);
@@ -2100,7 +2265,7 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
     if (cat_was_open)
         in = &none;
     if ((in->pressed & PSP_CTRL_SELECT) && ui->intro >= 1) {
-        if (ui->tab == TAB_GAMES || ui->tab == TAB_LIBRARY)
+        if (ui->tab == TAB_GAMES || ui->tab == TAB_APPS || ui->tab == TAB_LIBRARY)
             open_categories(ui);
         else
             ui_open_cc(ui);
@@ -2115,18 +2280,20 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
         in = &none;
     }
 
-    /* L och R bläddrar direkt genom toppradens 4 val: Games (0) → Media (1) → Search (2) → Settings (3) */
+    /* L och R bläddrar direkt genom toppradens val: Games → Media → Search → Settings, i den klassiska
+     * layouten Games → Apps → Library → Music → Media → Search → Settings. Settings är sista platsen. */
     if ((in->pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) && in != &none && ui->intro >= 1) {
-        int sec = 0;
-        if (ui->tab == TAB_MEDIA || ui->tab == TAB_MUSIC || ui->tab == TAB_PICTURES || ui->tab == TAB_VIDEO)
-            sec = 1;
-        else if (ui->tab == TAB_SEARCH)
-            sec = 2;
+        static const int ps5_tabs[] = { TAB_GAMES, TAB_MEDIA, TAB_SEARCH };
+        static const int classic_tabs[] = { TAB_GAMES, TAB_APPS, TAB_LIBRARY, TAB_MUSIC, TAB_MEDIA, TAB_SEARCH };
+        const int *sec_tabs = classic() ? classic_tabs : ps5_tabs;
+        int n = classic() ? 6 : 3, sec = 0;
+        for (int k = 0; k < n; k++)
+            if (sec_tabs[k] == top_tab(ui))
+                sec = k;
         int step = (in->pressed & PSP_CTRL_RTRIGGER) ? 1 : -1;
-        int next_sec = (sec + step + 4) % 4;
-        if (next_sec == 3)
+        int next_sec = (sec + step + n + 1) % (n + 1);
+        if (next_sec == n)
             return UI_SETTINGS;
-        static const int sec_tabs[3] = { TAB_GAMES, TAB_MEDIA, TAB_SEARCH };
         switch_tab(ui, sec_tabs[next_sec]);
     }
 
@@ -2146,11 +2313,11 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
     u32 confirm = (ui->confirm_circle ? PSP_CTRL_CIRCLE : PSP_CTRL_CROSS) | PSP_CTRL_START;
     u32 back_btn = ui->confirm_circle ? PSP_CTRL_CROSS : PSP_CTRL_CIRCLE;
 
-    /* Media-raden: 4 kort (Music, Pictures, Videos, SensMe) */
+    /* Media-raden: 4 kort (Music, Pictures, Videos, SensMe) – i den klassiska layouten utan Music */
     if (ui->tab == TAB_MEDIA && !overlay) {
-        int move_m = step_input(ui, in, dt, 0);
+        int n = MEDIA_N - media_first(), move_m = step_input(ui, in, dt, 0);
         if (move_m) {
-            int next = (ui->sel[TAB_MEDIA] + move_m + MEDIA_N) % MEDIA_N;
+            int next = (ui->sel[TAB_MEDIA] + move_m + n) % n;
             if (next != ui->sel[TAB_MEDIA]) {
                 int wrapped = abs(next - ui->sel[TAB_MEDIA]) > 1;
                 ui->sel[TAB_MEDIA] = next;
@@ -2162,7 +2329,7 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
         }
         if ((in->pressed & confirm) && ui->intro >= 1 && ui->cc_leave <= 0) {
             static const int media_tabs[MEDIA_N - 1] = { TAB_MUSIC, TAB_PICTURES, TAB_VIDEO };
-            int m = clampf(ui->sel[TAB_MEDIA], 0, MEDIA_N - 1);
+            int m = media_kind(ui);
             if (m == MEDIA_SENSME) { /* SensMe finns bara i XMB:s Musik – psp5 kan inte öppna den direkt */
                 ui->cc_action = SA_XMB;
                 ui->cc_leave = 0.001f; /* tona till svart, sedan UI_ACTION (update_cc) */
@@ -2174,18 +2341,20 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
     }
 
     int count = ui->tab < TAB_MUSIC ? view(ui)->count : 0;
-    int row_count = ui->tab == TAB_GAMES && count ? count + 1 : count; /* +1 för Spelbibliotekskortet längst till höger */
+    int row_count = library_card(ui) && count ? count + 1 : count; /* +1 för Spelbibliotekskortet längst till höger */
     int *sel = &ui->sel[ui->tab];
     int grid = ui->tab == TAB_LIBRARY;
     if (grid && !overlay && (in->pressed & back_btn) && ui->intro >= 1) {
         switch_tab(ui, TAB_GAMES);
         sound_play(SND_BACK);
     }
-    /* △ öppnar inställningarna, som före 2.1.0 (issue #34) – musikfliken har △ för album */
-    if ((ui->tab == TAB_GAMES || ui->tab == TAB_MEDIA || grid) && (in->pressed & PSP_CTRL_TRIANGLE) &&
-        ui->intro >= 1 && ui->launch < 0)
+    /* △ öppnar inställningarna, som före 2.1.0 (issue #34) – musikfliken har △ för album.
+     * Appar finns bara i den klassiska layouten. */
+    int cards = ui->tab == TAB_GAMES || ui->tab == TAB_APPS;
+    if ((cards || ui->tab == TAB_MEDIA || grid) && (in->pressed & PSP_CTRL_TRIANGLE) && ui->intro >= 1 &&
+        ui->launch < 0)
         return UI_SETTINGS;
-    if ((ui->tab == TAB_GAMES || grid) && (in->pressed & PSP_CTRL_SQUARE) && ui_selected(ui) >= 0 &&
+    if ((cards || grid) && (in->pressed & PSP_CTRL_SQUARE) && ui_selected(ui) >= 0 &&
         ui->intro >= 1 && ui->launch < 0 && ui->list->items[ui_selected(ui)].type != ENTRY_UMD) {
         ui->menu_open = 1;
         ui->menu_sel = 0;
@@ -2218,7 +2387,7 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
 
     /* START eller ✕ startar valt spel – eller öppnar Spelbiblioteket om sista kortet är valt */
     if (ui->tab < TAB_MUSIC && (in->pressed & confirm) && row_count && ui->intro >= 1) {
-        if (ui->tab == TAB_GAMES && *sel == count) {
+        if (library_card(ui) && *sel == count) {
             switch_tab(ui, TAB_LIBRARY);
         } else if (ui_selected(ui) >= 0) {
             if (ui->can_launch) {
@@ -2261,7 +2430,7 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
     if (ui->tab == TAB_VIDEO && s_nvids > 0 && ui->vid_still >= 0.14f && !ui->cc_open) {
         pv = VID_PREVIEW + ui->vid_sel;
         pv_entry = &s_vids[ui->vid_sel].entry;
-    } else if (g_previews && ui->tab == TAB_GAMES && !overlay && ui->cat_anim <= 0 &&
+    } else if (g_previews && (ui->tab == TAB_GAMES || ui->tab == TAB_APPS) && !overlay && ui->cat_anim <= 0 &&
                ui->cc_anim <= 0 && ui->intro >= 1 && ui->still >= PREVIEW_DELAY) {
         pv = ui_selected(ui);
         if (pv >= 0)
@@ -2427,6 +2596,81 @@ static void draw_gear_icon(float cx, float cy, u32 c)
     draw_icon(ICON_GEAR, &t, cx, cy, c);
 }
 
+/* Klassisk topprad (som 2.0): Spel · Appar · Bibliotek · Musik · Media, aktiv flik i fetstil och med
+ * kategorin i namnet ("Spel · GBA"). Flikarna krymper om de inte får plats före sökikonen (right) –
+ * avståndet till den är detsamma som mellan flikarna. 2.0 stannade vid 0,56, men här tar sök och
+ * inställningar plats till höger, så de krymper ner till TABS_MIN. Räcker inte ens det (ryskans
+ * kyrilliska tecken är 18 px breda i storlek 1) kortas de andra flikarna lika mycket med "...".
+ * Mäts bara om när något ändras. Returnerar x efter sista fliken och avståndet. */
+#define TABS_MIN 0.44f
+static float draw_classic_tabs(const Ui *ui, float a, float right)
+{
+    static const int tabs[5] = { TAB_GAMES, TAB_APPS, TAB_LIBRARY, TAB_MUSIC, TAB_MEDIA };
+    static const StrId tab_names[5] = { S_TAB_GAMES, S_TAB_APPS, S_TAB_LIBRARY, S_TAB_MUSIC, S_TAB_MEDIA };
+    static char full[5][64], names[5][64]; /* hela namnen och de som ritas (kanske kortade) */
+    static float widths[5], size = 0.8f, gap = 20, sized_room = -1;
+    static int sized_tab = -1;
+    float room = right - MARGIN;
+    int top = top_tab(ui), changed = room != sized_room || top != sized_tab;
+    for (int k = 0; k < 5; k++) {
+        char name[sizeof(full[0])];
+        int c = tabs[k] < TAB_MUSIC ? ui->cat[tabs[k]] : 0;
+        if (c > 0)
+            snprintf(name, sizeof(name), "%s · %s", L(tab_names[k]), cat_title(c));
+        else
+            snprintf(name, sizeof(name), "%s", L(tab_names[k]));
+        if (strcmp(name, full[k])) { /* nytt språk eller ny kategori */
+            snprintf(full[k], sizeof(full[k]), "%s", name);
+            changed = 1;
+        }
+    }
+    if (changed) {
+        memcpy(names, full, sizeof(names));
+        float w;
+        size = 0.8f;
+        gap = 20;
+        for (;;) {
+            w = 0;
+            for (int k = 0; k < 5; k++)
+                w += (widths[k] = text_width(size, tabs[k] == top, names[k])) + gap;
+            if (w <= room || size < TABS_MIN + 0.01f)
+                break;
+            size -= 0.04f;
+            gap = 14;
+        }
+        if (w > room) { /* de andra flikarna får högst cap var – den aktiva står alltid hel */
+            float cap = 0;
+            for (int k = 0; k < 5; k++)
+                if (tabs[k] != top && widths[k] > cap)
+                    cap = widths[k];
+            do {
+                cap -= 1;
+                w = 0;
+                for (int k = 0; k < 5; k++)
+                    w += (tabs[k] == top ? widths[k] : fminf(widths[k], cap)) + gap;
+            } while (w > room && cap > 0);
+            for (int k = 0; k < 5; k++) {
+                if (tabs[k] == top || widths[k] <= cap)
+                    continue;
+                text_ellipsis(names[k], sizeof(names[k]), full[k], size, cap);
+                widths[k] = text_width(size, 0, names[k]);
+            }
+        }
+        sized_room = room;
+        sized_tab = top;
+    }
+    float x = MARGIN;
+    gfx_clip(0, 0, right, 40); /* en orimligt lång kategori i den aktiva fliken når ändå aldrig ikonerna */
+    for (int k = 0; k < 5; k++) {
+        int active = tabs[k] == top;
+        text_draw(x, 25, size, active, with_alpha(active ? TEXT_MAIN : RGBA(255, 255, 255, 120), a), ALIGN_LEFT,
+                  names[k]);
+        x += widths[k] + gap;
+    }
+    gfx_clip_reset();
+    return x;
+}
+
 static void draw_top_bar(Ui *ui)
 {
     float a = ui->intro;
@@ -2478,25 +2722,28 @@ static void draw_top_bar(Ui *ui)
     draw_gear_icon(gear_cx, icon_cy, RGBA(255, 255, 255, (int)(135 * a)));
     status_left = search_cx - 14.0f;
 
-    /* PS5-topprad till vänster: bara Spel och Media i originalets rena typografi */
-    int on_games = ui->tab == TAB_GAMES || ui->tab == TAB_LIBRARY;
-    int on_media = ui->tab == TAB_MEDIA || ui->tab == TAB_MUSIC || ui->tab == TAB_PICTURES || ui->tab == TAB_VIDEO;
-    char gname[64];
-    int gcat = ui->tab == TAB_LIBRARY ? ui->cat[TAB_LIBRARY] : ui->cat[TAB_GAMES];
-    if (on_games && gcat > 0)
-        snprintf(gname, sizeof(gname), "%s · %s", L(S_TAB_GAMES), cat_title(gcat));
-    else
-        snprintf(gname, sizeof(gname), "%s", L(S_TAB_GAMES));
-
     float x = MARGIN;
-    u32 gc = on_games ? with_alpha(TEXT_MAIN, a) : RGBA(255, 255, 255, (int)(120 * a));
-    text_draw(x, 25, 0.8f, on_games, gc, ALIGN_LEFT, gname);
-    x += text_width(0.8f, on_games, gname) + 22;
+    if (classic()) { /* klassisk layout (2.0): textflikar, sök och inställningar står kvar till höger */
+        x = draw_classic_tabs(ui, a, search_cx - 11.0f);
+    } else { /* PS5-topprad till vänster: bara Spel och Media i originalets rena typografi */
+        int on_games = ui->tab == TAB_GAMES || ui->tab == TAB_LIBRARY;
+        int on_media = ui->tab == TAB_MEDIA || ui->tab == TAB_MUSIC || ui->tab == TAB_PICTURES || ui->tab == TAB_VIDEO;
+        char gname[64];
+        int gcat = ui->tab == TAB_LIBRARY ? ui->cat[TAB_LIBRARY] : ui->cat[TAB_GAMES];
+        if (on_games && gcat > 0)
+            snprintf(gname, sizeof(gname), "%s · %s", L(S_TAB_GAMES), cat_title(gcat));
+        else
+            snprintf(gname, sizeof(gname), "%s", L(S_TAB_GAMES));
 
-    const char *mname = L(S_TAB_MEDIA);
-    u32 mc = on_media ? with_alpha(TEXT_MAIN, a) : RGBA(255, 255, 255, (int)(120 * a));
-    text_draw(x, 25, 0.8f, on_media, mc, ALIGN_LEFT, mname);
-    x += text_width(0.8f, on_media, mname) + 22;
+        u32 gc = on_games ? with_alpha(TEXT_MAIN, a) : RGBA(255, 255, 255, (int)(120 * a));
+        text_draw(x, 25, 0.8f, on_games, gc, ALIGN_LEFT, gname);
+        x += text_width(0.8f, on_games, gname) + 22;
+
+        const char *mname = L(S_TAB_MEDIA);
+        u32 mc = on_media ? with_alpha(TEXT_MAIN, a) : RGBA(255, 255, 255, (int)(120 * a));
+        text_draw(x, 25, 0.8f, on_media, mc, ALIGN_LEFT, mname);
+        x += text_width(0.8f, on_media, mname) + 22;
+    }
 
     /* musik som spelas syns som en liten not med titeln i de andra flikarna */
     int cur = music_current();
@@ -2541,7 +2788,8 @@ static void card_geometry(float d, float *x, float *w, float *h, float *y)
 static void draw_card(Ui *ui, int list_index, float x, float y, float w, float h, float focus, float alpha)
 {
     IconSlot *slot = loader_icon(list_index);
-    float r = lerpf(5.0f, BIG_R, (w - SMALL_W) / (BIG_W - SMALL_W));
+    float r = w <= BIG_W ? lerpf(5.0f, BIG_R, (w - SMALL_W) / (BIG_W - SMALL_W))
+                         : BIG_R * clampf((SCREEN_W - w) / (SCREEN_W - BIG_W), 0, 1); /* startanimationen: raka hörn i helskärm */
 
     gfx_glow(x + 1, y + 3, w - 2, h - 2, 5 + 4 * focus, RGBA(0, 0, 0, (int)(130 * alpha)));
 
@@ -2574,7 +2822,7 @@ static void draw_card(Ui *ui, int list_index, float x, float y, float w, float h
         gfx_tex(video, x, y, w, h, RGBA(255, 255, 255, (int)(255 * alpha * smooth(ui->preview_anim))));
 
     /* fäst: en liten nål i övre högra hörnet */
-    if (meta(list_index)->pinned) {
+    if (meta(list_index)->pinned && ui->launch < 0) { /* nålen skulle växa med kortet */
         float s = w / BIG_W, bx = x + w - 8 * s - 2, by = y + 8 * s + 2;
         gfx_circle(bx, by, 6.5f * s, RGBA(18, 18, 22, (int)(200 * alpha)));
         gfx_circle(bx, by - 1.4f * s, 2.4f * s, RGBA(240, 240, 244, (int)(255 * alpha)));
@@ -2623,7 +2871,7 @@ static void draw_row(Ui *ui)
     const LoaderView *v = view(ui);
     float launch = ui->launch < 0 ? 0 : smooth(ui->launch);
     float row_alpha = ui->intro * smooth(ui->tab_anim);
-    int total = v->count > 0 ? v->count + 1 : 0; /* +1 för Spelbibliotek-kortet längst till höger */
+    int total = v->count > 0 ? v->count + library_card(ui) : 0; /* +1 för Spelbibliotek-kortet längst till höger */
     int first = (int)floorf(ui->pos) - 2, last = (int)floorf(ui->pos) + 8;
     if (first < 0) first = 0;
     if (last > total - 1) last = total - 1;
@@ -2640,8 +2888,8 @@ static void draw_row(Ui *ui)
             float focus = 1 - clampf(fabsf(d), 0, 1);
             float alpha = row_alpha * (d < -0.5f ? clampf(1.5f + d, 0, 1) : 1); /* bleknar ut åt vänster */
             if (p == ui->sel[ui->tab] && launch > 0) {
-                /* startanimation: kortet växer mot skärmens mitt */
-                float grow = 1 + launch * 1.6f;
+                /* startanimation: kortet växer mot skärmens mitt tills det täcker hela skärmen */
+                float grow = lerpf(1, fmaxf(SCREEN_W / w, SCREEN_H / h), launch);
                 float cx = lerpf(x + w / 2, SCREEN_W / 2, launch), cy = lerpf(y + h / 2, SCREEN_H / 2, launch);
                 w *= grow;
                 h *= grow;
@@ -2688,7 +2936,7 @@ static void draw_details(Ui *ui)
         return;
 
     /* Spelbibliotek-kortet längst till höger i Spel-raden */
-    if (ui->tab == TAB_GAMES && view(ui)->count > 0 && ui->sel[TAB_GAMES] == view(ui)->count) {
+    if (library_card(ui) && view(ui)->count > 0 && ui->sel[TAB_GAMES] == view(ui)->count) {
         float la = smooth(ui->label_anim);
         text_draw(SMALL_X + (1 - la) * 8, LABEL_Y, ui->label_size, 0, with_alpha(TEXT_MAIN, la * fade),
                   ALIGN_LEFT, ui->label);
@@ -2757,15 +3005,15 @@ static void draw_details(Ui *ui)
     float bx = MARGIN, by = 233, bh = 26;
     float tw = text_width(0.66f, 0, go);
     float w = 8 + 16 + 8 + tw + 14;
-    gfx_glow(bx, by + 2, w, bh, 6, RGBA(0, 0, 0, (int)(110 * fade)));
-    gfx_round_rect(bx, by, w, bh, bh / 2, with_alpha(LIGHT, 0.95f * fade));
-    gfx_button(bx + 8 + 8, by + bh / 2, 8, ui->confirm_circle ? BTN_CIRCLE : BTN_CROSS, with_alpha(DARK, fade), with_alpha(LIGHT, fade));
-    text_draw(bx + 32, by + 17.5f, 0.66f, 0, with_alpha(DARK, fade), ALIGN_LEFT, go);
+    float oa = fade * (1 - smooth(ui->menu_anim)); /* alternativmenyn ligger ovanpå: pillren tonas ut */
+    gfx_glow(bx, by + 2, w, bh, 6, RGBA(0, 0, 0, (int)(110 * oa)));
+    gfx_round_rect(bx, by, w, bh, bh / 2, with_alpha(LIGHT, 0.95f * oa));
+    gfx_button(bx + 8 + 8, by + bh / 2, 8, ui->confirm_circle ? BTN_CIRCLE : BTN_CROSS, with_alpha(DARK, oa), with_alpha(LIGHT, oa));
+    text_draw(bx + 32, by + 17.5f, 0.66f, 0, with_alpha(DARK, oa), ALIGN_LEFT, go);
 
     /* □ Alternativ (inte för UMD-skivan) – på samma y = 246 som L R-tipsen till höger */
     if (e->type == ENTRY_UMD)
         return;
-    float oa = fade * (1 - smooth(ui->menu_anim));
     float mx = bx + w + 16, my = by + bh / 2;
     float ow = 13 + 6 + text_width(0.6f, 0, L(S_OPTIONS));
     gfx_round_rect(mx - 9, my - 11, ow + 18, 22, 11, RGBA(0, 0, 0, (int)(120 * oa)));
@@ -2773,7 +3021,7 @@ static void draw_details(Ui *ui)
     text_draw(mx + 19, my + 4.5f, 0.6f, 0, with_alpha(TEXT_MAIN, oa), ALIGN_LEFT, L(S_OPTIONS));
 }
 
-/* Media-raden: PS5-kort för Musik, Bilder, Videor och SensMe (XMB) */
+/* Media-raden: PS5-kort för Musik, Bilder, Videor och SensMe (XMB) – Musik inte i den klassiska layouten */
 static void draw_media_card(int kind, float x, float y, float w, float h, float focus, float alpha)
 {
     float r = lerpf(5.0f, BIG_R, (w - SMALL_W) / (BIG_W - SMALL_W));
@@ -2813,7 +3061,7 @@ static void draw_media_row(Ui *ui)
     float row_alpha = ui->intro * smooth(ui->tab_anim);
     int nearest = (int)floorf(ui->pos + 0.5f);
     for (int pass = 0; pass < 2; pass++) {
-        for (int p = MEDIA_N - 1; p >= 0; p--) {
+        for (int p = MEDIA_N - 1 - media_first(); p >= 0; p--) { /* p = platsen i raden */
             if ((p == nearest) != (pass == 1))
                 continue;
             float d = p - ui->pos;
@@ -2821,7 +3069,7 @@ static void draw_media_row(Ui *ui)
             card_geometry(d, &x, &w, &h, &y);
             float focus = 1 - clampf(fabsf(d), 0, 1);
             float alpha = row_alpha * (d < -0.5f ? clampf(1.5f + d, 0, 1) : 1);
-            draw_media_card(p, x, y, w, h, focus, alpha);
+            draw_media_card(media_first() + p, x, y, w, h, focus, alpha);
         }
     }
 
@@ -2831,18 +3079,18 @@ static void draw_media_row(Ui *ui)
 
     static const char *const badges[MEDIA_N] = { "MP3", "IMG", "VIDEO", "XMB" };
     int counts[MEDIA_N] = { music_count(), s_npics, s_nvids, 0 };
-    int sel = clampf(ui->sel[TAB_MEDIA], 0, MEDIA_N - 1);
-    const char *badge = badges[sel];
+    int kind = media_kind(ui);
+    const char *badge = badges[kind];
     float bw = text_width(0.5f, 1, badge) + 12, y = 206;
     gfx_round_rect(MARGIN, y, bw, 15, 3, with_alpha(LIGHT, 0.92f * row_alpha));
     text_draw(MARGIN + bw / 2, y + 11, 0.5f, 1, with_alpha(DARK, row_alpha), ALIGN_CENTER, badge);
     char cnt[64]; /* S_SENSME_HINT på ryska/japanska är ~45 byte UTF-8 */
-    if (sel == MEDIA_SENSME) /* var SensMe finns i XMB, i stället för ett antal */
+    if (kind == MEDIA_SENSME) /* var SensMe finns i XMB, i stället för ett antal */
         snprintf(cnt, sizeof(cnt), "%s", L(S_SENSME_HINT));
-    else if (sel > 0 && media_loading())
+    else if (kind > 0 && media_loading())
         snprintf(cnt, sizeof(cnt), "...");
     else
-        snprintf(cnt, sizeof(cnt), "%d", counts[sel]);
+        snprintf(cnt, sizeof(cnt), "%d", counts[kind]);
     text_draw(MARGIN + bw + 8, y + 11.5f, 0.62f, 0, with_alpha(TEXT_DIM, row_alpha), ALIGN_LEFT, cnt);
 
     const char *open = L(S_F_OPEN);
@@ -2912,7 +3160,7 @@ static void draw_hints(Ui *ui)
     float a = ui->intro * (ui->launch < 0 ? 1 : 1 - smooth(ui->launch * 2));
     const char *tab = L(S_HINT_TAB);
     float w = hints_width();
-    float x = SCREEN_W - MARGIN - w, y = 246;
+    float x = SCREEN_W - MARGIN - 9 - w, y = 246; /* pillrets kant i marginalen, som till vänster */
 
     gfx_round_rect(x - 9, y - 11, w + 18, 22, 11, RGBA(0, 0, 0, (int)(120 * a)));
     x += key_cap(x, y, "L", a) + 3;
@@ -2941,20 +3189,6 @@ static void draw_library(Ui *ui)
     float ui_a = a * (1 - smooth(launch * 2));
     float slide = (1 - smooth(ui->tab_anim)) * 10;
 
-    /* rubrik: antal till vänster, sortering till höger */
-    char head[96];
-    snprintf(head, sizeof(head), "%s", ui->cat[TAB_LIBRARY] ? cat_title(ui->cat[TAB_LIBRARY]) : L(S_LIB_ALL));
-    text_draw(MARGIN, 53, 0.66f, 0, with_alpha(TEXT_MAIN, ui_a), ALIGN_LEFT, head);
-    char num[16];
-    snprintf(num, sizeof(num), "%d", v->count);
-    float hw = text_width(0.66f, 0, head);
-    text_draw(MARGIN + hw + 8, 53, 0.6f, 0, with_alpha(TEXT_DIM, ui_a), ALIGN_LEFT, num);
-    if (s_ncat) { /* SELECT Kategorier */
-        float kx = MARGIN + hw + 8 + text_width(0.6f, 0, num) + 14;
-        kx += key_cap(kx, 49, "SELECT", ui_a) + 5;
-        text_draw(kx, 53, 0.56f, 0, with_alpha(TEXT_DIM, ui_a), ALIGN_LEFT, L(S_CATEGORIES));
-    }
-
     /* till höger: △ Inställningar   □ Alternativ (fäst, sortering) */
     float rx = SCREEN_W - MARGIN;
     text_draw(rx, 53, 0.56f, 0, with_alpha(TEXT_DIM, ui_a), ALIGN_RIGHT, L(S_OPTIONS));
@@ -2963,6 +3197,22 @@ static void draw_library(Ui *ui)
     rx -= 16;
     text_draw(rx, 53, 0.56f, 0, with_alpha(TEXT_DIM, ui_a), ALIGN_RIGHT, L(S_SETTINGS));
     rx -= text_width(0.56f, 0, L(S_SETTINGS)) + 11;
+
+    /* rubrik: antal till vänster – krymper (och kortas) hellre än krockar med tipsen till höger */
+    char num[16], head[96];
+    snprintf(num, sizeof(num), "%d", v->count);
+    const char *name = ui->cat[TAB_LIBRARY] ? cat_title(ui->cat[TAB_LIBRARY]) : L(S_LIB_ALL);
+    float room = rx - 6 - 12 - MARGIN - 8 - text_width(0.6f, 0, num);
+    float hs = text_fit(0.66f, 0.5f, 0, room, name);
+    text_ellipsis(head, sizeof(head), name, hs, room);
+    text_draw(MARGIN, 53, hs, 0, with_alpha(TEXT_MAIN, ui_a), ALIGN_LEFT, head);
+    float hw = text_width(hs, 0, head);
+    text_draw(MARGIN + hw + 8, 53, 0.6f, 0, with_alpha(TEXT_DIM, ui_a), ALIGN_LEFT, num);
+    float kx = MARGIN + hw + 8 + text_width(0.6f, 0, num) + 14;
+    if (s_ncat && kx + text_width(0.42f, 1, "SELECT") + 14 + text_width(0.56f, 0, L(S_CATEGORIES)) < rx - 18) {
+        kx += key_cap(kx, 49, "SELECT", ui_a) + 5; /* SELECT Kategorier, om det får plats */
+        text_draw(kx, 53, 0.56f, 0, with_alpha(TEXT_DIM, ui_a), ALIGN_LEFT, L(S_CATEGORIES));
+    }
     gfx_button(rx, 49, 6, BTN_TRIANGLE, with_alpha(LIGHT, 0.85f * ui_a), with_alpha(DARK, ui_a));
 
     /* korten – klipps under rubriken */
@@ -2993,7 +3243,7 @@ static void draw_library(Ui *ui)
         float cx = sx + sw / 2, cy = sy + shh / 2;
         if (launch > 0) { /* startanimation: kortet växer mot mitten */
             gfx_clip_reset();
-            float g = 1 + launch * 2.4f;
+            float g = lerpf(1, fmaxf(SCREEN_W / w, SCREEN_H / h), launch); /* till helskärm */
             w *= g;
             h *= g;
             cx = lerpf(cx, SCREEN_W / 2, launch);
@@ -3011,7 +3261,7 @@ static void draw_library(Ui *ui)
         gfx_round_rect(MARGIN, 238.5f, bw, 15, 3, with_alpha(LIGHT, 0.92f * ui_a));
         text_draw(MARGIN + bw / 2, 249.5f, 0.5f, 1, with_alpha(DARK, ui_a), ALIGN_CENTER, type);
         float tx = MARGIN + bw + 8;
-        float max_w = SCREEN_W - MARGIN - hints_width() - 30 - tx;
+        float max_w = SCREEN_W - MARGIN - hints_width() - 39 - tx;
         if (ui->lib_label_for != i) {
             text_ellipsis(ui->lib_label, sizeof(ui->lib_label), ui->list->items[i].title, 0.66f, max_w);
             ui->lib_label_for = i;
@@ -3129,37 +3379,143 @@ static void draw_browse_rows(Ui *ui, float a, float slide, float lw)
             gfx_round_rect(MARGIN - 6, y, lw + 12, MROW_H - 2, 7, with_alpha(LIGHT, 0.93f * a));
         u32 main = selected ? with_alpha(DARK, a) : with_alpha(TEXT_MAIN, a);
         u32 dim = selected ? RGBA(70, 72, 80, (int)(255 * a)) : with_alpha(TEXT_DIM, a);
-        draw_note(MARGIN + 7, y + 12, 13, i == cur ? with_alpha(theme_cur()->accent, a) : dim);
+        /* markerad rad: mörk not (temats färg kan vara ljus som markeringen) */
+        draw_note(MARGIN + 7, y + 12, 13, selected ? main : i == cur ? with_alpha(theme_cur()->accent, a) : dim);
         text_draw(MARGIN + 20, y + 11.5f, 0.6f, 0, main, ALIGN_LEFT, c->title);
         text_draw(MARGIN + 20, y + 22, 0.46f, 0, dim, ALIGN_LEFT, c->sub);
     }
 }
+
+/* upprepa: en slinga med en pil åt höger på överkanten och en åt vänster på underkanten
+ * (punktsymmetrisk, lika hög som blanda bredvid), med en liten etta för "upprepa en" */
+static void draw_repeat(float cx, float cy, int mode, u32 c)
+{
+    gfx_rect(cx - 9, cy - 6, 18, 2, c); /* fyra kanter: en sluten linje får ett hack där den börjar */
+    gfx_rect(cx - 9, cy + 4, 18, 2, c);
+    gfx_rect(cx - 9, cy - 4, 2, 8, c);
+    gfx_rect(cx + 7, cy - 4, 2, 8, c);
+    float top[6] = { cx + 7, cy - 5, cx + 3, cy - 8.5f, cx + 3, cy - 1.5f }; /* ute mot sidorna: ettan får mitten */
+    float bot[6] = { cx - 7, cy + 5, cx - 3, cy + 1.5f, cx - 3, cy + 8.5f };
+    gfx_fan(cx + 4.3f, cy - 5, top, 3, c);
+    gfx_fan(cx - 4.3f, cy + 5, bot, 3, c);
+    if (mode == 2)
+        text_draw(cx, cy + 3, 0.36f, 1, c, ALIGN_CENTER, "1");
+}
+
+/* Omslaget till låten som spelas (det stora om det finns), annars en ruta med färgton från
+ * låtens nummer och en egenritad not */
+static void draw_cover_box(const Ui *ui, int cur, const Track *t, float ax, float ay, float as, float a)
+{
+    float r = as / 8;
+    unsigned h = (cur >= 0 ? cur : 7) * 2654435761u;
+    int r0 = 60 + (h >> 8) % 120, g0 = 60 + (h >> 16) % 110, b0 = 90 + (h >> 24) % 140;
+    gfx_glow(ax, ay + 3, as, as, r, RGBA(0, 0, 0, (int)(120 * a)));
+    gfx_round_rect(ax, ay, as, as, r, RGBA(r0, g0, b0, (int)((t ? 255 : 90) * a)));
+    gfx_gradient_v(ax + 4, ay + as * 0.5f, as - 8, as * 0.5f - 4, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, (int)(60 * a)));
+    /* ogenomskinlig not: halvgenomskinliga skaft och balk syns som ljusare fläckar där de överlappar */
+    u32 nc = t ? with_alpha(mix(RGBA(r0, g0, b0, 255), LIGHT, 0.9f), a) : RGBA(255, 255, 255, (int)(120 * a));
+    draw_note(ax + as / 2, ay + as / 2, as * 0.47f, nc);
+    Texture *tex = as > COVER_SIZE && ui->cover_big ? ui->cover_big : ui->cover;
+    if (tex && ui->cover_for == cur && cur >= 0)
+        gfx_tex(tex, ax, ay, as, as, RGBA(255, 255, 255, (int)(255 * a * smooth(ui->cover_fade))));
+}
+
+/* Förloppet: linje, tider under den och spela/paus-knappen i mitten */
+static void draw_progress(const Ui *ui, float bxx, float bw, float by, float a, int state)
+{
+    int seek = ui->seeking || ui->seek_show > 0;
+    float el = seek ? ui->seek_pos : music_elapsed(), du = music_duration();
+    gfx_round_rect(bxx, by, bw, 3, 1.5f, RGBA(255, 255, 255, (int)(50 * a)));
+    if (du > 0)
+        gfx_round_rect(bxx, by, fmaxf(3, bw * clampf(el / du, 0, 1)), 3, 1.5f, with_alpha(theme_cur()->accent, a));
+    if (du > 0 && ui->seeking) /* spolning: en knopp på målet */
+        gfx_circle(bxx + bw * clampf(el / du, 0, 1), by + 1.5f, 4.5f, with_alpha(LIGHT, a));
+    char e[12], d[12];
+    format_time(e, sizeof(e), el);
+    format_time(d, sizeof(d), du);
+    /* knappen 5 px under linjen, tiderna i höjd med knappens mitt; blocket är 24 px högt */
+    float cy = by + 16;
+    text_draw(bxx, cy + 3, 0.45f, 0, with_alpha(TEXT_DIM, a), ALIGN_LEFT, e);
+    if (du > 0)
+        text_draw(bxx + bw, cy + 3, 0.45f, 0, with_alpha(TEXT_DIM, a), ALIGN_RIGHT, d);
+    float cx = bxx + bw / 2;
+    gfx_circle(cx, cy, 8, with_alpha(LIGHT, 0.95f * a));
+    if (ui->seeking)
+        draw_seek_glyph(cx, cy, 5.5f, ui->seek_dir, with_alpha(DARK, a));
+    else
+        draw_play_glyph(cx, cy, 6, state == MUSIC_PLAYING, with_alpha(DARK, a));
+}
+
+/* blanda och upprepa: i temats färg när de är på, svaga när de är av */
+static void draw_play_modes(float rx, float cy, float a)
+{
+    u32 dim = with_alpha(LIGHT, 0.3f * a), on = with_alpha(theme_cur()->accent, a);
+    draw_shuffle(rx, cy, g_shuffle ? on : dim);
+    draw_repeat(rx - 26, cy, g_repeat, g_repeat ? on : dim);
+}
+
+/* "Spelas nu" ovanför låten – krymper (och kortas) hellre än krockar med ikonerna till höger */
+static void draw_now_playing_label(float x, float y, float max_w, float a)
+{
+    char s[64];
+    float size = text_fit(0.5f, 0.4f, 0, max_w, L(S_NOW_PLAYING));
+    text_ellipsis(s, sizeof(s), L(S_NOW_PLAYING), size, max_w);
+    text_draw(x, y, size, 0, with_alpha(TEXT_DIM, a), ALIGN_LEFT, s);
+}
+
+/* Helskärmsvyn "Spelas nu" (START): stort omslag till vänster, titel, artist, album och förlopp till höger */
+static void draw_music_full(const Ui *ui, float a, float slide, int cur, int state)
+{
+    const Track *t = cur >= 0 ? music_track(cur) : NULL;
+    float as = MROWS * MROW_H - 2, ay = MLIST_Y + slide;
+    draw_cover_box(ui, cur, t, MARGIN, ay, as, a);
+    float x = MARGIN + as + 20, w = SCREEN_W - MARGIN - x;
+    draw_now_playing_label(x, ay + 12, w - 45 - 8, a); /* upprepa-ikonens vänsterkant: x + w - 45 */
+    draw_play_modes(x + w - 10, ay + 8, a);
+    static char title[100], artist[72], album[96];
+    static int tfor = -2, tgen = -1;
+    static const char *tlang;
+    if (tfor != cur || tgen != music_generation() || tlang != L(S_UNKNOWN_ARTIST)) {
+        tfor = cur;
+        tgen = music_generation();
+        tlang = L(S_UNKNOWN_ARTIST);
+        char buf[96];
+        if (t && t->year)
+            snprintf(buf, sizeof(buf), "%s  ·  %d", t->album, t->year);
+        else
+            snprintf(buf, sizeof(buf), "%s", t ? t->album : "");
+        text_ellipsis(title, sizeof(title), t ? t->title : L(S_NOTHING_PLAYING), 0.8f, w);
+        text_ellipsis(artist, sizeof(artist), t ? (t->artist[0] ? t->artist : L(S_UNKNOWN_ARTIST)) : "", 0.6f, w);
+        text_ellipsis(album, sizeof(album), buf, 0.5f, w);
+    }
+    text_draw(x, ay + 50, 0.8f, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, title);
+    text_draw(x, ay + 72, 0.6f, 0, with_alpha(TEXT_DIM, a), ALIGN_LEFT, artist);
+    text_draw(x, ay + 92, 0.5f, 0, with_alpha(TEXT_DIM, a), ALIGN_LEFT, album);
+    if (t)
+        draw_progress(ui, x, w, ay + as - 24, a, state); /* knappens underkant = omslagets */
+}
+
+static void draw_music_hints(const Ui *ui, float a, int cur, int state);
 
 static void draw_music(Ui *ui)
 {
     float a = ui->intro * smooth(ui->tab_anim);
     float slide = (1 - smooth(ui->tab_anim)) * 10;
     int n = music_count(), cur = music_current(), state = music_state();
+    if (ui->music_full) {
+        draw_music_full(ui, a, slide, cur, state);
+        draw_music_hints(ui, a, cur, state);
+        return;
+    }
 
     /* --- spelas nu --- */
     float px = PANEL_X, pw = SCREEN_W - MARGIN - PANEL_X, py = MLIST_Y + slide, ph = MROWS * MROW_H - 2;
     gfx_round_rect(px, py, pw, ph, 10, RGBA(255, 255, 255, (int)(16 * a)));
-    text_draw(px + 12, py + 17, 0.5f, 0, with_alpha(TEXT_DIM, a), ALIGN_LEFT, L(S_NOW_PLAYING));
-    /* blanda (□): uppe till höger, i temats färg när det är på, svag när det är av */
-    draw_shuffle(px + pw - 20, py + 13, g_shuffle ? with_alpha(theme_cur()->accent, a) : with_alpha(LIGHT, 0.3f * a));
+    draw_now_playing_label(px + 12, py + 17, pw - 12 - 56 - 8, a); /* upprepa-ikonens vänsterkant: px + pw - 56 */
+    draw_play_modes(px + pw - 21, py + 13, a); /* blanda (□) och upprepa (△ i helskärmsvyn) uppe till höger */
     const Track *t = cur >= 0 ? music_track(cur) : NULL;
-    /* omslaget, eller en ruta med färgton från låtens nummer och en egenritad not */
-    float as = 64, ax = px + (pw - as) / 2, ay = py + 28;
-    unsigned h = (cur >= 0 ? cur : 7) * 2654435761u;
-    int r0 = 60 + (h >> 8) % 120, g0 = 60 + (h >> 16) % 110, b0 = 90 + (h >> 24) % 140;
-    gfx_glow(ax, ay + 3, as, as, 8, RGBA(0, 0, 0, (int)(120 * a)));
-    gfx_round_rect(ax, ay, as, as, 8, RGBA(r0, g0, b0, (int)((t ? 255 : 90) * a)));
-    gfx_gradient_v(ax + 4, ay + as * 0.5f, as - 8, as * 0.5f - 4, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, (int)(60 * a)));
-    draw_note(ax + as / 2, ay + as / 2, 30, RGBA(255, 255, 255, (int)((t ? 230 : 120) * a)));
-    if (ui->cover && ui->cover_for == cur && cur >= 0) {
-        float ca = smooth(ui->cover_fade);
-        gfx_tex(ui->cover, ax, ay, as, as, RGBA(255, 255, 255, (int)(255 * a * ca)));
-    }
+    float as = 64, ay = py + 28;
+    draw_cover_box(ui, cur, t, px + (pw - as) / 2, ay, as, a);
 
     static char ptitle[100], partist[72];
     static int pfor = -2, pgen = -1;
@@ -3173,27 +3529,8 @@ static void draw_music(Ui *ui)
     }
     text_draw(px + pw / 2, ay + as + 20, 0.6f, 0, with_alpha(TEXT_MAIN, a), ALIGN_CENTER, ptitle);
     text_draw(px + pw / 2, ay + as + 35, 0.5f, 0, with_alpha(TEXT_DIM, a), ALIGN_CENTER, partist);
-    if (t) {
-        int seek = ui->seeking || ui->seek_show > 0;
-        float el = seek ? ui->seek_pos : music_elapsed(), du = music_duration();
-        float bw = pw - 28, bxx = px + 14, by = py + ph - 30;
-        gfx_round_rect(bxx, by, bw, 3, 1.5f, RGBA(255, 255, 255, (int)(50 * a)));
-        if (du > 0)
-            gfx_round_rect(bxx, by, fmaxf(3, bw * clampf(el / du, 0, 1)), 3, 1.5f, with_alpha(theme_cur()->accent, a));
-        if (du > 0 && ui->seeking) /* spolning: en knopp på målet */
-            gfx_circle(bxx + bw * clampf(el / du, 0, 1), by + 1.5f, 4.5f, with_alpha(LIGHT, a));
-        char e[12], d[12];
-        format_time(e, sizeof(e), el);
-        format_time(d, sizeof(d), du);
-        text_draw(bxx, by + 15, 0.45f, 0, with_alpha(TEXT_DIM, a), ALIGN_LEFT, e);
-        if (du > 0)
-            text_draw(bxx + bw, by + 15, 0.45f, 0, with_alpha(TEXT_DIM, a), ALIGN_RIGHT, d);
-        gfx_circle(px + pw / 2, by + 11, 8, with_alpha(LIGHT, 0.95f * a));
-        if (ui->seeking)
-            draw_seek_glyph(px + pw / 2, by + 11, 5.5f, ui->seek_dir, with_alpha(DARK, a));
-        else
-            draw_play_glyph(px + pw / 2, by + 11, 6, state == MUSIC_PLAYING, with_alpha(DARK, a));
-    }
+    if (t)
+        draw_progress(ui, px + 12, pw - 24, py + ph - 36, a, state); /* 12 px marginal under knappen */
 
     if (!n && music_scanning()) {
         text_draw(MARGIN, 120, 0.9f, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, L(S_LOADING_MUSIC));
@@ -3255,31 +3592,45 @@ static void draw_music(Ui *ui)
         text_draw(MARGIN + 20, y + 22, 0.46f, 0, dim, ALIGN_LEFT, c->sub);
     }
     gfx_clip_reset();
+    draw_music_hints(ui, a, cur, state);
+}
 
-    /* knapptips nere till vänster: ✕ Spela/Paus  □ Blanda  ◀ ▶ Spår */
-    float x = MARGIN, y = 246;
-    const char *play = L(ui->music_view ? S_SELECT : ui->music_sel == cur && state == MUSIC_PLAYING ? S_PAUSE : S_PLAY);
+/* knapptips nere till vänster: ✕ Spela/Paus  □ Blanda  △ dit △ leder (Upprepa i helskärmsvyn)  ◀ ▶ Spår */
+static void draw_music_hints(const Ui *ui, float a, int cur, int state)
+{
+    float x = MARGIN, y = 246, limit = SCREEN_W - MARGIN - hints_width() - 35; /* 17 px före L R-pillret */
+    int pausable = ui->music_full ? state == MUSIC_PLAYING : ui->music_sel == cur && state == MUSIC_PLAYING;
+    const char *play = L(ui->music_view && !ui->music_full ? S_SELECT : pausable ? S_PAUSE : S_PLAY);
+    static const StrId next_view[3] = { S_ALBUMS, S_ARTISTS, S_TRACKS }; /* dit △ leder */
+    const char *tri = L(ui->music_full ? S_REPEAT : next_view[ui->music_view % 3]);
+    /* långa översättningar (ryska): alla tips krymper lika mycket, ner till 0,46 – räcker det inte släpps
+     * ◀ ▶ Spår och sedan △ hellre än att de krockar med L R-tipsen */
+    float words = text_width(0.56f, 0, play) + text_width(0.56f, 0, L(S_SHUFFLE)) + text_width(0.56f, 0, tri) +
+                  text_width(0.56f, 0, L(S_TRACK));
+    float ts = 0.56f * clampf((limit - x - 3 * (17 + 12) - 20) / words, 0.46f / 0.56f, 1);
     gfx_button(x + 6.5f, y, 6.5f, ui->confirm_circle ? BTN_CIRCLE : BTN_CROSS, with_alpha(LIGHT, 0.9f * a), with_alpha(DARK, a));
     x += 17;
-    text_draw(x, y + 4.5f, 0.56f, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, play);
-    x += text_width(0.56f, 0, play) + 12;
+    text_draw(x, y + 4.5f, ts, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, play);
+    x += text_width(ts, 0, play) + 12;
     gfx_button(x + 6.5f, y, 6.5f, BTN_SQUARE, with_alpha(LIGHT, 0.9f * a), with_alpha(DARK, a));
     x += 17;
-    text_draw(x, y + 4.5f, 0.56f, 0, g_shuffle ? with_alpha(theme_cur()->accent, a) : with_alpha(TEXT_MAIN, a),
+    text_draw(x, y + 4.5f, ts, 0, g_shuffle ? with_alpha(theme_cur()->accent, a) : with_alpha(TEXT_MAIN, a),
               ALIGN_LEFT, L(S_SHUFFLE));
-    x += text_width(0.56f, 0, L(S_SHUFFLE)) + 12;
+    x += text_width(ts, 0, L(S_SHUFFLE)) + 12;
+    if (x + 17 + text_width(ts, 0, tri) > limit)
+        return;
     gfx_button(x + 6.5f, y, 6.5f, BTN_TRIANGLE, with_alpha(LIGHT, 0.9f * a), with_alpha(DARK, a));
     x += 17;
-    static const StrId next_view[3] = { S_ALBUMS, S_ARTISTS, S_TRACKS }; /* dit △ leder */
-    const char *tri = L(next_view[ui->music_view % 3]);
-    text_draw(x, y + 4.5f, 0.56f, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, tri);
-    x += text_width(0.56f, 0, tri) + 12;
+    text_draw(x, y + 4.5f, ts, 0, ui->music_full && g_repeat ? with_alpha(theme_cur()->accent, a) : with_alpha(TEXT_MAIN, a),
+              ALIGN_LEFT, tri);
+    x += text_width(ts, 0, tri) + 12;
+    if (x + 20 + text_width(0.4f, 0, L(S_TRACK)) > limit)
+        return;
     float l[6] = { x, y, x + 6, y - 4.5f, x + 6, y + 4.5f };
     gfx_fan(x + 3, y, l, 3, with_alpha(LIGHT, 0.9f * a));
     float r[6] = { x + 15, y, x + 9, y - 4.5f, x + 9, y + 4.5f };
     gfx_fan(x + 12, y, r, 3, with_alpha(LIGHT, 0.9f * a));
-    /* krymper hellre än krockar med L R-tipsen till höger */
-    float tsize = text_fit(0.56f, 0.4f, 0, SCREEN_W - MARGIN - hints_width() - 26 - (x + 20), L(S_TRACK));
+    float tsize = text_fit(ts, 0.4f, 0, limit - (x + 20), L(S_TRACK));
     text_draw(x + 20, y + 4.5f, tsize, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, L(S_TRACK));
 }
 
@@ -3360,7 +3711,7 @@ static void draw_pictures(Ui *ui)
     x += text_width(0.56f, 0, open) + 12;
     gfx_button(x + 6.5f, y, 6.5f, BTN_SQUARE, with_alpha(LIGHT, 0.9f * a), with_alpha(DARK, a));
     x += 17;
-    float wsize = text_fit(0.56f, 0.4f, 0, SCREEN_W - MARGIN - hints_width() - 22 - x, wall);
+    float wsize = text_fit(0.56f, 0.4f, 0, SCREEN_W - MARGIN - hints_width() - 31 - x, wall);
     text_draw(x, y + 4.5f, wsize, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, wall);
 }
 
@@ -3602,7 +3953,7 @@ static void draw_search(Ui *ui)
             char title[120];
             text_ellipsis(title, sizeof(title), e->title, 0.6f, rw - 110);
             text_draw(ix + iw + 10, y + 18.5f, 0.6f, 0, main, ALIGN_LEFT, title);
-            text_draw(rx + rw - 10, y + 18.0f, 0.48f, 1, dim, ALIGN_RIGHT, type_name(e->type));
+            text_draw(rx + rw - 12, y + 18.0f, 0.48f, 1, dim, ALIGN_RIGHT, type_name(e->type));
         }
         gfx_clip_reset();
     }
@@ -3679,6 +4030,20 @@ static void draw_cc_glyph(int item, float cx, float cy, u32 c, u32 bg)
         gfx_circle(cx, cy + 1, 4.2f, bg);
         gfx_circle(cx, cy + 1, 2.4f, c);
         break;
+    case CC_BRIGHTNESS: { /* sol med korta strålar, och nivån som fyra prickar under */
+        int lv = sys_brightness();
+        u32 off = COLOR_ALPHA(mix(c, bg, 0.6f), c >> 24);
+        float sy = cy - 3.5f; /* solen och prickarna tillsammans centrerade på ikonens plats */
+        gfx_circle(cx, sy, 4.2f, c);
+        for (int k = 0; k < 8; k++) { /* varje stråle är två cirklar – kantutjämnad även på snedden */
+            float dx = cosf(k * 0.785f), dy = sinf(k * 0.785f);
+            gfx_circle(cx + dx * 6.9f, sy + dy * 6.9f, 1.25f, c);
+            gfx_circle(cx + dx * 8.1f, sy + dy * 8.1f, 1.25f, c);
+        }
+        for (int k = 0; k < 4; k++) /* 3 px breda med 2 px mellanrum, kanterna på hela pixlar */
+            gfx_circle(cx - 7.5f + k * 5, cy + 10.5f, 1.5f, k < lv ? c : off);
+        break;
+    }
     case CC_SETTINGS: /* kugghjul */
         for (int k = 0; k < 8; k++)
             gfx_circle(cx + cosf(k * 0.785f) * 7.5f, cy + sinf(k * 0.785f) * 7.5f, 2.4f, c);
@@ -3766,7 +4131,9 @@ static void draw_cc(Ui *ui)
     cc_colors(&top, &bottom);
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, (int)(110 * e)));
 
-    const float ph = 84, step = 48;
+    /* stegets längd: den 40 px breda markeringen ryms innanför MARGIN på båda sidor, och ett jämnt
+     * steg ger alla ikoner hela pixlar (10 ikoner: 42 px, ikonerna på x = 51 … 429) */
+    const float ph = 84, step = 2 * floorf((SCREEN_W - 2 * MARGIN - 40) / (2 * (CC_COUNT - 1)));
     float py = SCREEN_H - ph * e;
     draw_cc_music(ui, MARGIN, py - 56, e, top);
     gfx_glow(0, py, SCREEN_W, ph + 20, 12, RGBA(0, 0, 0, (int)(150 * e)));
@@ -3779,10 +4146,12 @@ static void draw_cc(Ui *ui)
     gfx_glow(hx - 20, cy - 18, 40, 40, 6, RGBA(0, 0, 0, (int)(90 * e)));
     gfx_round_rect(hx - 20, cy - 20, 40, 40, 10, with_alpha(LIGHT, e));
 
-    u32 hole = mix(top, bottom, 0.6f); /* panelens färg vid ikonerna – för "hålen" i ikonerna */
+    /* panelens färg i höjd med ikonernas "hål" (toningen börjar 16 px ner; månens skugga ligger 3 px
+     * ovanför mitten) – annars syns månens skugga som en mörkare skiva */
+    u32 hole = mix(top, bottom, (52 - 3 - 16) / (ph - 16));
     for (int k = 0; k < CC_COUNT; k++) {
         float f = clampf(1 - fabsf(k - ui->cc_pos), 0, 1); /* hur mycket markeringen täcker ikonen */
-        float ia = smooth(t * 1.7f - k * 0.08f);           /* ikonerna tonas in en i taget */
+        float ia = smooth(t * 1.7f - k * 0.07f);           /* en i taget – även den tionde når 1 */
         float iy = cy + (1 - ia) * 10;
         draw_cc_glyph(k, x0 + k * step, iy, with_alpha(mix(LIGHT, DARK, f), ia * e),
                       with_alpha(mix(hole, LIGHT, f), ia * e));
@@ -3799,8 +4168,8 @@ static void draw_cc(Ui *ui)
 static void draw_empty(Ui *ui)
 {
     float a = ui->intro * smooth(ui->tab_anim);
-    const char *title = L(S_NO_GAMES);
-    const char *hint = on_root(L(S_HINT_GAMES));
+    const char *title = L(ui->tab == TAB_APPS ? S_NO_APPS : S_NO_GAMES);
+    const char *hint = on_root(L(ui->tab == TAB_APPS ? S_HINT_APPS : S_HINT_GAMES));
     text_draw(MARGIN, 120, 0.9f, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, title);
     text_draw(MARGIN, 142, 0.62f, 0, with_alpha(TEXT_DIM, a), ALIGN_LEFT, hint);
 }
@@ -3839,7 +4208,7 @@ void ui_draw(Ui *ui)
         draw_pic_fullscreen(ui);
     if (ui->tab == TAB_VIDEO && ui->vid_viewing)
         draw_vid_fullscreen(ui);
-    if (ui->tab == TAB_GAMES || ui->tab == TAB_LIBRARY)
+    if (ui->tab == TAB_GAMES || ui->tab == TAB_APPS || ui->tab == TAB_LIBRARY)
         draw_menu(ui);
     draw_categories(ui);
     draw_cc(ui);
@@ -3848,8 +4217,10 @@ void ui_draw(Ui *ui)
 
     /* in- och uttoning från/till svart */
     float black = 1 - ui->intro;
-    if (ui->launch > 0)
-        black = fmaxf(black, clampf((ui->launch - 0.35f) / 0.65f, 0, 1));
+    if (ui->launch > 0) {
+        float end = launch_end(ui), len = ui->tab == TAB_SEARCH ? 0.65f : LAUNCH_FADE / LAUNCH_LEN;
+        black = fmaxf(black, clampf((ui->launch - (end - len)) / len, 0, 1));
+    }
     if (ui->cc_leave > 0) /* Control Center: ut till svart innan USB, filer, viloläge … */
         black = fmaxf(black, smooth(ui->cc_leave));
     if (black > 0)

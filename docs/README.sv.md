@@ -25,12 +25,42 @@ startar PSP:n direkt i psp5 i stället för XMB.
   ID3v1 och M4A:s `©day`. Albumartisten håller ihop samlingsskivor ("Various Artists"), och album med samma namn
   hos två artister blir inte längre ett. ○ går tillbaka ett steg: från ett album till albumlistan, från en
   artists albumlista till artistlistan.
+- **Spelas nu i helskärm:** START i Musik visar omslaget i 180×180 (`COVER_BIG`, laddas bara när vyn är öppen och
+  cachas per storlek) med titel, artist, album, år och förlopp. ✕ pausar låten som spelas, START eller ○ stänger.
+  START spelar inte längre den valda låten i listan (det gör ✕).
+- **Upprepa:** △ i Spelas nu växlar av → alla (börjar om efter sista låten) → en (låten spelas om när den tar
+  slut; ◀ ▶ byter ändå). Sparas som `repeat=` i psp5.cfg och syns som en ikon bredvid blanda.
+- **Hörlurskontrollen (PSP-S120/S140):** spela/paus, nästa och föregående låt fungerar överallt i psp5, även med
+  släckt skärm (`sceHprmPeekCurrentKey` i `read_pad`). HOLD på kontrollen spärrar knapparna, volymen sköter systemet.
+- **Klassisk menylayout:** *Inställningar → Tema → Menylayout → Klassisk (2.0)* ger tillbaka 2.0:s textflikar
+  Spel · Appar · Bibliotek · Musik · Media (Sök och Inställningar står kvar som ikoner till höger, L/R går runt
+  genom alla sju). Spel och Appar visar alla kort (homebrew under Appar utom i en `g_`-kategori, `s_` lägger allt
+  under Appar) och □ → *Flytta till Appar/Spel* flyttar ett kort (`moved.txt`, samma fil som i 2.0). Media har då
+  Bilder, Videor och SensMe, och ○ i Musik går tillbaka till fliken man kom från. Bytet gäller direkt, utan omstart;
+  `layout=` i psp5.cfg, PS5-layouten är standard. Flikarna krymper (ner till 0,44) för att få plats före sökikonen,
+  och på ryska kortas de andra flikarna med "...".
 - **SensMe-kanaler (#51):** fjärde kortet i Media. ✕ går till XMB, där kanalerna finns under Musik – psp5 kan inte
   öppna dem direkt.
 - **Översatta spel hängde sig på första laddningsskärmen (#52):** psp5 startade `PSP_GAME/SYSDIR/BOOT.BIN` när den
   inte var tom. XMB och ARK:s arkMenu startar alltid `EBOOT.BIN` (eller `EBOOT.OLD` om ISO:n är patchad).
   Fan-översättningar patchar ofta bara `EBOOT.BIN`, så psp5 startade det oöversatta originalet tillsammans med de
   översatta filerna. Nu väljer psp5 startfil på samma sätt som ARK och XMB.
+- **Ljusstyrka i Control Center:** en sol med fyra prickar efter skärmbild. ✕ stegar 1 → 2 → 3 → 4 → 1 som
+  skärmknappen, och namnet ovanför visar nivån ("Ljusstyrka 3/4"). Nivån ställs in genom `sceImposeSetParam`
+  (`PSP_IMPOSE_BACKLIGHT_BRIGHTNESS`), samma väg som XMB och skärmknappen, så nästa tryck på skärmknappen fortsätter
+  från rätt nivå. Nekar systemet nivå 4 (den kräver nätadaptern) blir det nivå 1. Utan ARK (PPSSPP) visas
+  "Inte tillgängligt". Med tio ikoner är steget 42 px (ikonerna på x = 51 … 429).
+- **Större spelstart:** kortet växer tills det täcker hela skärmen (hörnen rätas ut på vägen), står kvar en sekund
+  (`LAUNCH_HOLD`) och tonar sedan till svart på 0,35 s (`LAUNCH_FADE`) innan spelet startar, som på PS5. Från
+  sökningen är det som förut.
+- **Finputs:** jämna avstånd mellan knappar, text och tipsrutor (24 px marginal överallt), upprepa-ikonen och
+  play/paus-knappen i förloppsraden står rätt, och noten vid låten som spelas syns även på en markerad rad.
+- **Långa översättningar krockar inte längre:** på ryska gick bibliotekets rubrik in i △/□-tipsen, Musiks knapptips
+  in i L R-pillret och "Spelas nu" in i upprepa/blanda-ikonerna. Nu krymper texten (och kortas med "…") i stället,
+  och Musiks tips släpper ◀ ▶ Spår sist om de ändå inte får plats. I inställningarna tonas raderna under den
+  markerade ut innan de når tipspillret (syntes på tyska och ryska, där beskrivningen är fyra–fem rader).
+- **Sökningen laddar sina egna ikoner:** träffarna visade bara ikoner som råkade vara laddade från förra fliken –
+  appar i den klassiska layouten och spel långt ner i listan fick en tom ruta.
 
 ## Version 2.1.4
 

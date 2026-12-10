@@ -1039,10 +1039,10 @@ static void stop_playback(void)
 /* shortcut: blandat minns bara en låt bakåt – räcker för ◀ direkt efter ett byte */
 static int s_prev_played = -1;
 
-/* Nästa låt: i ordning (efter sista: stopp) eller, blandat, en slumpad annan låt. */
+/* Nästa låt: i ordning (efter sista: stopp, eller första med upprepa alla) eller, blandat, en slumpad annan låt. */
 static void advance(void)
 {
-    int next = s_current + 1 < s_count ? s_current + 1 : -1;
+    int next = s_current + 1 < s_count ? s_current + 1 : g_repeat == 1 ? 0 : -1;
     if (g_shuffle && s_count > 1)
         do
             next = rand() % s_count;
@@ -1125,12 +1125,15 @@ static int player_thread(SceSize args, void *argp)
             failures = 0;
             continue;
         }
-        /* slut eller fel: nästa låt (efter sista: stopp) */
+        /* slut eller fel: nästa låt (efter sista: stopp), eller samma igen med upprepa en */
         if (r < 0 && ++failures >= (s_count < 8 ? s_count : 8)) {
             stop_playback();
             continue;
         }
-        advance();
+        if (g_repeat == 2 && r == 0 && s_elapsed > 1) /* en fil utan spelbart ljud ska inte snurra i evighet */
+            start_at(s_current);
+        else
+            advance();
     }
     close_track();
     src_release();

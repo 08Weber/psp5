@@ -51,6 +51,11 @@ u32 sys_home_buttons(void);
 void sys_home_release(void);
 /* Släcker (0) eller tänder (1) skärmen. 0 = går inte (ingen ARK). */
 int sys_display(int on);
+/* Skärmens ljusstyrka 1–4 (som skärmknappen och XMB), -1 = går inte att läsa (ingen ARK). */
+int sys_brightness(void);
+/* Ställer in nivå 1–4 och returnerar den nivå som sedan gäller (systemet kan neka en nivå),
+ * -1 = går inte. */
+int sys_set_brightness(int level);
 
 int sys_usb_start(void);
 void sys_usb_stop(void);

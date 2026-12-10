@@ -498,6 +498,18 @@ static const char *const T[S_COUNT][NL] = {
     [S_ALL_ALBUMS] = { "All albums", "Alla album", "Alle Alben", "Tous les albums", "Todos los álbumes",
                        "Tutti gli album", "Alle albums", "Todos os álbuns", "Все альбомы", "すべてのアルバム" },
     [S_TRACKS] = { "Tracks", "Låtar", "Titel", "Titres", "Pistas", "Brani", "Nummers", "Faixas", "Треки", "曲" },
+    [S_REPEAT] = { "Repeat", "Upprepa", "Wiederholen", "Répéter", "Repetir", "Ripeti", "Herhalen", "Repetir", "Повтор",
+                   "リピート" },
+    [S_REPEAT_ONE] = { "One track", "En låt", "Ein Titel", "Un titre", "Una pista", "Un brano", "Eén nummer",
+                       "Uma faixa", "Один трек", "1曲" },
+    [S_BRIGHTNESS] = { "Brightness", "Ljusstyrka", "Helligkeit", "Luminosité", "Brillo", "Luminosità", "Helderheid",
+                       "Brilho", "Яркость", "明るさ" },
+    [S_UNAVAILABLE] = { "Not available", "Inte tillgängligt", "Nicht verfügbar", "Non disponible", "No disponible",
+                        "Non disponibile", "Niet beschikbaar", "Indisponível", "Недоступно", "利用できません" },
+    [S_LAYOUT] = { "Menu layout", "Menylayout", "Menü-Layout", "Disposition du menu", "Diseño del menú",
+                   "Layout del menu", "Menu-indeling", "Layout do menu", "Вид меню", "メニューのレイアウト" },
+    [S_LAYOUT_CLASSIC] = { "Classic (2.0)", "Klassisk (2.0)", "Klassisch (2.0)", "Classique (2.0)", "Clásico (2.0)",
+                           "Classico (2.0)", "Klassiek (2.0)", "Clássico (2.0)", "Классический (2.0)", "クラシック (2.0)" },
 };
 
 static const char *const NAMES[LANG_COUNT] = { "", "English", "Svenska", "Deutsch", "Français", "Español",

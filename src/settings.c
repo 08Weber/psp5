@@ -20,8 +20,8 @@
 #include "ui.h" /* bilderna i PICTURE */
 
 #define TITLE_Y     34.0f
-#define LEFT_X      32.0f
-#define LEFT_W      124.0f
+#define LEFT_X      24.0f
+#define LEFT_W      132.0f
 #define RIGHT_X     176.0f
 #define RIGHT_W     280.0f
 #define ROW_H       26.0f
@@ -83,6 +83,7 @@ static const char *const OPT_CLOCK[] = { "Auto", "133 MHz", "222 MHz", "333 MHz"
 static const char *OPT_HIGHMEM[5], *OPT_MSCACHE[4], *OPT_INFERNO[3], *OPT_LOGOS[4], *OPT_PICS[4];
 static const char *OPT_UMDREG[4], *OPT_VSHREG[14], *OPT_LANG[LANG_COUNT], *OPT_BATTERY[3];
 static const char *OPT_SCREEN_OFF[5], *OPT_AUTO_SLEEP[5]; /* minuter: se config.h */
+static const char *OPT_LAYOUT[2]; /* PS5, Klassisk (2.0) */
 
 /* Bakgrundsbilder att välja bland: bilderna i PICTURE (som XMB:s Foto), en nivå undermappar.
  * Val 0 = ingen (temats bakgrund). Läses när inställningarna öppnas. */
@@ -117,6 +118,8 @@ static void build_options(void)
     OPT_BATTERY[0] = L(S_BAT_ICON);
     OPT_BATTERY[1] = L(S_BAT_PERCENT);
     OPT_BATTERY[2] = L(S_BAT_TIME);
+    OPT_LAYOUT[0] = "PS5";
+    OPT_LAYOUT[1] = L(S_LAYOUT_CLASSIC);
     static const char *const screen_off[] = { "", "1 min", "3 min", "5 min", "10 min" };
     static const char *const auto_sleep[] = { "", "5 min", "10 min", "15 min", "30 min" };
     for (int i = 0; i < 5; i++) {
@@ -279,6 +282,8 @@ static void build(int rebuild)
     c->name = L(S_CAT_THEME);
     c->desc = L(S_DESC_THEME);
     toggle(c, L(S_THEME_ART), &g_theme_art);
+    c->items[c->count - 1].own = 1;
+    choice(c, L(S_LAYOUT), &g_layout, OPT_LAYOUT, 2); /* ui.c byter layout direkt, utan omstart */
     c->items[c->count - 1].own = 1;
     choice(c, L(S_WALLPAPER), &s_wall_sel, OPT_WALL, s_nwall + 1); /* bild ur PICTURE i stället för temats yta */
     c->items[c->count - 1].own = 1;
@@ -676,7 +681,7 @@ static void draw_hints(float a)
 {
     const char *sel = L(S_SELECT), *back = L(S_BACK);
     float w = 13 + 5 + text_width(0.58f, 0, sel) + 14 + 13 + 5 + text_width(0.58f, 0, back);
-    float x = SCREEN_W - 24 - w, y = 246;
+    float x = SCREEN_W - 24 - 9 - w, y = 246; /* pillrets kant i marginalen */
     gfx_round_rect(x - 9, y - 11, w + 18, 22, 11, RGBA(0, 0, 0, (int)(120 * a)));
     gfx_button(x + 6.5f, y, 6.5f, BTN_CROSS, fade(LIGHT, a), fade(RGBA(20, 20, 26, 255), a));
     x += 18;
@@ -747,7 +752,7 @@ void settings_draw(void)
     gfx_begin(RGBA(20, 20, 24, 255));
     const Theme *shown = shown_theme();
     draw_background(shown);
-    text_draw(LEFT_X - 4 + slide, TITLE_Y, 0.95f, 0, fade(TEXT_MAIN, a), ALIGN_LEFT, L(S_SETTINGS));
+    text_draw(LEFT_X + slide, TITLE_Y, 0.95f, 0, fade(TEXT_MAIN, a), ALIGN_LEFT, L(S_SETTINGS));
 
     /* kategorier */
     for (int i = 0; i < CAT_COUNT; i++) {
@@ -776,9 +781,10 @@ void settings_draw(void)
         float y = top + row_y(c, i);
         if (y < LIST_TOP - ROW_H || y > LIST_BOTTOM)
             continue;
-        /* tona ut rader som glider ut ur listan */
+        /* tona ut rader som glider ut ur listan – nedtill borta innan de når tipspillret (y 235), en
+         * markerad rad står som lägst på 210 och syns helt */
         float edge = clampf((y - (LIST_TOP - ROW_H * 0.6f)) / (ROW_H * 0.6f), 0, 1) *
-                     clampf((LIST_BOTTOM - y) / (ROW_H * 0.6f), 0, 1);
+                     clampf((LIST_BOTTOM - 14 - y) / (ROW_H * 0.4f), 0, 1);
         float ra = a * edge;
         int selected = S.focus == 1 && i == S.item[S.cat];
         if (selected) {

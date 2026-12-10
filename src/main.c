@@ -3,6 +3,7 @@
  * (ms0:/PSP/GAME/PSP5) eller som ARK:s launcher (ARK_01234/VBOOT.PBP). */
 #include <pspkernel.h>
 #include <pspctrl.h>
+#include <psphprm.h>
 #include <psputility.h>
 #include <psppower.h>
 #include <string.h>
@@ -291,6 +292,24 @@ static void read_pad(UiInput *in, u32 *old, int home)
     in->held = pad.Buttons;
     in->lx = pad.Lx;
     in->ly = pad.Ly;
+    /* hörlurskontrollen (PSP-S120/S140): spela/paus, nästa och föregående låt överallt i psp5, även med
+     * släckt skärm – som i XMB. Volymknapparna sköter systemet själv. HOLD på kontrollen spärrar dem. */
+    static u32 hprm_old;
+    u32 hprm = 0;
+    if (sceHprmPeekCurrentKey(&hprm) < 0)
+        hprm = 0;
+    u32 hprm_pressed = (hprm & PSP_HPRM_HOLD) ? 0 : hprm & ~hprm_old;
+    hprm_old = hprm;
+    if (hprm_pressed & PSP_HPRM_PLAYPAUSE) {
+        if (music_state() != MUSIC_STOPPED)
+            music_toggle_pause();
+        else if (music_current() >= 0)
+            music_play(music_current());
+    }
+    if (hprm_pressed & PSP_HPRM_FORWARD)
+        music_next();
+    if (hprm_pressed & PSP_HPRM_BACK)
+        music_prev();
     /* ♪ (NOTE) eller L + R + START tar en skärmbild (PNG) i ms0:/PICTURE/PSP5 – inte i USB-läget,
      * där datorn äger minnet och en skrivning från PSP:n kan förstöra FAT (issue #40) */
     u32 combo = PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START;

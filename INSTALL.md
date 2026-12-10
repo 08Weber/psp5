@@ -55,22 +55,26 @@ On a PSP Go, psp5 looks in these folders on both the internal storage and a Memo
 
 ## Buttons
 
-| Button | What it does |
-|---|---|
-| ✕ or START | Start the game (in Music: play / pause) |
-| L / R | Switch between Games, Media, Search and Settings |
-| □ | Options: pin to front · move (pinned games) · Library: also sort · Music: shuffle · Search: delete a letter |
-| △ | Settings · Music: albums |
-| ← → in Music | Previous / next track · hold to seek |
-| ○ | Back |
-| SELECT | Categories (folders in ISO and PSP/GAME) |
-| HOME | Control Center: sleep, USB, files, screenshot, settings, XMB, restart, power off |
+✕ starts a game, ○ goes back, L and R switch tabs, △ opens Settings and HOME opens the Control Center.
+Every button, sorted by screen, is in the [README](README.md#buttons).
 
 ## File manager
 
 *Settings → Power and USB → File manager* lets you manage files right on the PSP. ✕ opens a folder, □ marks
 files, △ shows what you can do (copy, move, paste, rename, delete, new folder) and ○ goes back. ✕ on a JPEG or
 PNG shows the picture, and ✕ again makes it your wallpaper.
+
+## Covers
+
+psp5 uses each game's own icon and artwork. To use your own pictures instead, prepare them on your computer
+with `tools/covers.py` from the source code (it needs Python with `pillow` and `lz4`):
+
+1. Put your pictures in `tools/covers-src/`, named after the game ID or the title: `ULUS10041.jpg` or
+   `My Game.png` for the tile, and `ULUS10041_bg.jpg` for the background. They're cropped to fit.
+2. Connect the PSP with USB and run `python tools/covers.py E:\` (use your PSP's drive letter or path).
+
+The tool only writes to `PSP5/covers` on the PSP. `--force` redoes every cover, `--clean` removes covers for games
+that are gone and `--dry-run` only shows what it would do.
 
 ## Updating
 

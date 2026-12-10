@@ -2,11 +2,9 @@ wait 30
 press cross
 wait 200
 press r
-wait 10
-press r
-wait 10
-press r
 wait 40
+press cross
+wait 60
 shot 01-music-list
 press cross
 wait 120

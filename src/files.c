@@ -955,7 +955,7 @@ static void text_view_draw(float a)
     theme_backdrop(theme_cur(), s_time, neutral, 1, 1);
     char name[96];
     text_ellipsis(name, sizeof(name), s_items[s_sel].name, 0.72f, LIST_W);
-    text_draw(LIST_X + 4, 36, 0.72f, 0, fade(TEXT_MAIN, a), ALIGN_LEFT, name);
+    text_draw(LIST_X, 36, 0.72f, 0, fade(TEXT_MAIN, a), ALIGN_LEFT, name);
     float top = 52, h = TEXT_VIEW_ROWS * 17.0f + 12;
     gfx_round_rect(LIST_X, top, LIST_W, h, 8, RGBA(18, 19, 24, (int)(175 * a)));
     gfx_clip(LIST_X + 6, top + 4, LIST_W - 16, h - 8);
@@ -971,7 +971,7 @@ static void text_view_draw(float a)
     }
     const char *back = L(S_BACK);
     float w = 18 + text_width(0.56f, 0, back);
-    float x = SCREEN_W - 24 - w, y = 246;
+    float x = SCREEN_W - 24 - 9 - w, y = 246; /* pillrets kant i marginalen */
     gfx_round_rect(x - 9, y - 11, w + 18, 22, 11, RGBA(0, 0, 0, (int)(120 * a)));
     gfx_button(x + 6.5f, y, 6.5f, BTN_CIRCLE, fade(LIGHT, a), fade(DARK, a));
     text_draw(x + 18, y + 4.5f, 0.56f, 0, fade(TEXT_MAIN, a), ALIGN_LEFT, back);
@@ -1244,7 +1244,7 @@ static void draw_hints(float a)
     float w = -14;
     for (int i = 0; i < n; i++)
         w += 18 + text_width(0.56f, 0, L(h[i].text)) + 14;
-    float x = SCREEN_W - 24 - w, y = 246;
+    float x = SCREEN_W - 24 - 9 - w, y = 246; /* pillrets kant i marginalen */
     gfx_round_rect(x - 9, y - 11, w + 18, 22, 11, RGBA(0, 0, 0, (int)(120 * a)));
     for (int i = 0; i < n; i++) {
         gfx_button(x + 6.5f, y, 6.5f, h[i].btn, fade(LIGHT, a), fade(DARK, a));
@@ -1256,7 +1256,7 @@ static void draw_hints(float a)
 
 static void draw_header(float a, float slide)
 {
-    text_draw(LIST_X + 4 + slide, 34, 0.95f, 0, fade(TEXT_MAIN, a), ALIGN_LEFT, L(S_FILES));
+    text_draw(LIST_X + slide, 34, 0.95f, 0, fade(TEXT_MAIN, a), ALIGN_LEFT, L(S_FILES));
     if (s_total) { /* ledigt utrymme och en tunn stapel, som PS5:s lagringsvy */
         char num[24], line[64];
         fmt_size(num, sizeof(num), s_free);
@@ -1274,7 +1274,7 @@ static void draw_header(float a, float slide)
             p = strchr(p + 1, '/');
         char line[MAX_PATH + 4];
         snprintf(line, sizeof(line), p == s_path ? "%s" : "...%s", p);
-        text_draw(LIST_X + 4 + slide, 52, 0.5f, 0, fade(TEXT_DIM, a), ALIGN_LEFT, line);
+        text_draw(LIST_X + slide, 52, 0.5f, 0, fade(TEXT_DIM, a), ALIGN_LEFT, line);
     }
 }
 

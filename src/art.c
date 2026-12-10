@@ -367,7 +367,7 @@ static void *folder_cover(const char *mp3_path, u32 *size)
     return NULL;
 }
 
-Texture *art_load_cover(const char *mp3_path, const char *album)
+Texture *art_load_cover(const char *mp3_path, const char *album, int size)
 {
     /* ett album delar omslag (samma mapp och albumnamn); utan album gäller det låten */
     char path[256];
@@ -380,24 +380,26 @@ Texture *art_load_cover(const char *mp3_path, const char *album)
     } else {
         h = fnv1a(mp3_path, h);
     }
+    if (size != COVER_SIZE) /* de små omslagens cachefiler behåller sina namn */
+        h ^= (u32)size * 2654435761u;
     snprintf(path, sizeof(path), "%s/%08X.cov", s_cache_dir, (unsigned)h);
     Texture *t = ntx_load(path);
     if (t)
         return t;
 
-    u32 size = 0;
-    void *data = music_cover_data(mp3_path, &size);
+    u32 bytes = 0;
+    void *data = music_cover_data(mp3_path, &bytes);
     if (!data)
-        data = folder_cover(mp3_path, &size);
+        data = folder_cover(mp3_path, &bytes);
     if (!data)
         return NULL;
     Image img;
-    int ok = img_decode_cover(data, size, &img, COVER_SIZE);
+    int ok = img_decode_cover(data, bytes, &img, size);
     free(data); /* före skalningen – omslagsfilen kan vara stor */
     if (!ok)
         return NULL;
-    if (img_crop_square(&img) && fit(&img, COVER_SIZE, COVER_SIZE)) {
-        img_round_corners(&img, COVER_RADIUS);
+    if (img_crop_square(&img) && fit(&img, size, size)) {
+        img_round_corners(&img, COVER_RADIUS * size / COVER_SIZE);
         t = img_to_texture(&img, GU_PSM_8888);
         if (t)
             ntx_save(path, t);

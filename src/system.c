@@ -6,6 +6,7 @@
 #include <psputility.h>
 #include <pspusb.h>
 #include <pspusbstor.h>
+#include <pspimpose_driver.h>
 #include <psploadexec_kernel.h>
 #include <kubridge.h>
 #include <systemctrl.h>
@@ -577,4 +578,54 @@ int sys_display(int on)
         kcall(s_disp_off, 0, 0);
     }
     return 1;
+}
+
+/* --- Ljusstyrka (Control Center) ---
+ * Genom sceImpose, som XMB och skärmknappen: den håller nivån 0–3 och ställer själv in skärmen.
+ * Ställdes skärmen direkt med sceDisplaySetBrightness skulle nästa tryck på skärmknappen hoppa
+ * från en gammal nivå. sys_display() läser av skärmen varje gång den släcks, så den nya nivån
+ * kommer tillbaka när skärmen tänds. */
+#define NID_IMP_GET     0x531C9778 /* sceImposeGetParam (ARK översätter) */
+#define NID_IMP_GET_660 0xDC3BECFF /* samma i 6.60/6.61, om översättningen saknas */
+#define NID_IMP_SET     0x810FB7FB /* sceImposeSetParam (ARK översätter) */
+#define NID_IMP_SET_660 0x3C318569 /* samma i 6.60/6.61 */
+
+static void *s_imp_get, *s_imp_set;
+
+static void *find_impose(u32 nid, u32 nid_660)
+{
+    u32 f = sctrlHENFindFunction("sceImpose_Driver", "sceImpose_driver", nid);
+    if (!f)
+        f = sctrlHENFindFunction("sceImpose_Driver", "sceImpose_driver", nid_660);
+    return (void *)f;
+}
+
+/* Hittas första gången de behövs – oberoende av sys_home_init, som bara körs med ARK-mappen */
+static int impose_ready(void)
+{
+    static int tried;
+    if (!tried) {
+        tried = 1;
+        if (launch_supported()) { /* utan ARK (PPSSPP) finns inte sctrlHENFindFunction */
+            s_imp_get = find_impose(NID_IMP_GET, NID_IMP_GET_660);
+            s_imp_set = find_impose(NID_IMP_SET, NID_IMP_SET_660);
+        }
+    }
+    return s_imp_get && s_imp_set;
+}
+
+int sys_brightness(void)
+{
+    if (!impose_ready())
+        return -1;
+    int v = kcall(s_imp_get, PSP_IMPOSE_BACKLIGHT_BRIGHTNESS, 0);
+    return v >= 0 && v <= 3 ? v + 1 : -1;
+}
+
+int sys_set_brightness(int level)
+{
+    if (level < 1 || level > 4 || !impose_ready())
+        return -1;
+    kcall(s_imp_set, PSP_IMPOSE_BACKLIGHT_BRIGHTNESS, level - 1);
+    return sys_brightness(); /* den nivå som faktiskt gäller, om systemet nekade eller begränsade */
 }
