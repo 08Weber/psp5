@@ -74,6 +74,7 @@ def make(path, codec=b'mp4a', rate=44100, ch=2, fi=4, tags=True, moov_last=False
                        item(b'covr', 13, b'\xff\xd8' + bytes(9000)),  # omslaget först och större än 4 KB
                        item(b'\xa9nam', 1, 'Låt åäö'.encode()),
                        item(b'aART', 1, b'Album Artist'),
+                       item(b'\xa9day', 1, b'2004-03-01T08:00:00Z'),
                        item(b'\xa9alb', 1, b'  Album  '),
                        item(b'trkn', 0, struct.pack('>HHHH', 0, 7, 12, 0)),
                        item(b'----', 1, b'x'))

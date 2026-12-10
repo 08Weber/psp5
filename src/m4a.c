@@ -304,7 +304,7 @@ static void copy_text(Rd *fd, u32 pos, u32 len, char *out, int size)
 }
 
 static int read_tags(Rd *fd, u32 file_size, char *title, int title_size, char *artist, int artist_size,
-                     char *album, int album_size, int *trackno)
+                     char *album, int album_size, char *album_artist, int album_artist_size, int *year, int *trackno)
 {
     Box moov, mdia, stbl, ilst, it;
     M4a m;
@@ -314,7 +314,6 @@ static int read_tags(Rd *fd, u32 file_size, char *title, int title_size, char *a
         return 0;
     if (!find_ilst(fd, &moov, &ilst))
         return 1;
-    char album_artist[64] = "";
     for (u32 pos = ilst.body; box_at(fd, pos, ilst.end, &it); pos = it.end) {
         u32 dp, dl;
         if (item_data(fd, &it, &dp, &dl) < 0)
@@ -327,8 +326,14 @@ static int read_tags(Rd *fd, u32 file_size, char *title, int title_size, char *a
             copy_text(fd, dp, dl, artist, artist_size);
             break;
         case FOURCC('a', 'A', 'R', 'T'):
-            copy_text(fd, dp, dl, album_artist, sizeof(album_artist));
+            copy_text(fd, dp, dl, album_artist, album_artist_size);
             break;
+        case FOURCC(0xA9, 'd', 'a', 'y'): { /* "2004" eller "2004-05-01T07:00:00Z" */
+            char y[16];
+            copy_text(fd, dp, dl, y, sizeof(y));
+            *year = atoi(y);
+            break;
+        }
         case FOURCC(0xA9, 'a', 'l', 'b'):
             copy_text(fd, dp, dl, album, album_size);
             break;
@@ -346,11 +351,12 @@ static int read_tags(Rd *fd, u32 file_size, char *title, int title_size, char *a
 }
 
 int m4a_read_tags(SceUID file, u32 file_size, char *title, int title_size, char *artist, int artist_size,
-                  char *album, int album_size, int *trackno)
+                  char *album, int album_size, char *album_artist, int album_artist_size, int *year, int *trackno)
 {
     Rd rd;
     rd_init(&rd, file);
-    int r = read_tags(&rd, file_size, title, title_size, artist, artist_size, album, album_size, trackno);
+    int r = read_tags(&rd, file_size, title, title_size, artist, artist_size, album, album_size, album_artist,
+                      album_artist_size, year, trackno);
     rd_free(&rd);
     return r;
 }

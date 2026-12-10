@@ -43,10 +43,12 @@ Games row or to sort by name or by what you added most recently. △ opens Setti
 
 **Search** has an on-screen keyboard on the left and the matching games on the right. They update as you type.
 
-**Media** has three tiles:
+**Media** has four tiles:
 
 - **Music**, like the music player in the XMB: it lists the MP3 and M4A (AAC) files in `ms0:/MUSIC` (folders too) with their
-  titles and artists, and keeps playing while you browse your games. △ opens the album list. The track that's
+  titles and artists, and keeps playing while you browse your games. △ switches between tracks, albums and artists:
+  an artist shows their albums by release year, an album its tracks by track number (the album artist tag keeps
+  compilations together). The track that's
   playing shows up as a little note at the top of the other tabs. "Now playing" shows the album art – from the
   file itself or a `cover.jpg` / `folder.jpg` in the album folder – and holding ← or → seeks through the track
   (the longer you hold, the faster it goes).
@@ -55,6 +57,8 @@ Games row or to sort by name or by what you added most recently. △ opens Setti
   or `MP_ROOT`) are listed with their thumbnail too, but they play in the XMB's Video column – psp5 can't play MP4 yet.
   UMD Video movies show up here as well: ISOs in `ISO/VIDEO` and a UMD Video disc in the drive. ✕ takes you to the
   XMB with the movie as the UMD in the Video column (an ISO is mounted first, like ARK does it).
+- **SensMe channels**: ✕ takes you to the XMB, where they live under Music. psp5 can't open them directly, and
+  they only show songs that Media Go has analysed.
 
 Pressing ✕ (or START) starts the game the same way ARK's own menu does, so updates, patched ISOs and
 PS1 games all work. Before a game launches psp5 shuts itself down completely and frees all of its memory,
@@ -123,7 +127,7 @@ Everything you need to get psp5 onto your PSP – as a normal app or as ARK's la
 | ↑ ↓ | move between rows in the Library |
 | L / R | switch between Games, Media, Search and Settings |
 | □ | options: pin to front · move (pinned games) · in the Library also sort (name / recently added) · shuffle in Music · delete a letter in Search |
-| △ | Settings · albums in Music |
+| △ | Settings · tracks → albums → artists in Music |
 | ✕ in Music | play the selected track (or pause it) |
 | ← → in Music | previous / next track · hold to seek |
 | ✕ or START | start the selected game |

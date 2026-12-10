@@ -13,12 +13,14 @@ typedef struct {
     char title[96];  /* ID3-/M4A-titel, annars filnamnet utan .mp3/.m4a */
     char artist[64]; /* ID3-/M4A-artist, annars "" */
     char album[64];  /* ID3-/M4A-album, annars mappnamnet ("" i ms0:/MUSIC) */
+    char album_artist[64]; /* TPE2/aART, annars artist – grupperar album och artister (#53) */
+    int year;        /* TYER/TDRC/©day, 0 = okänt – albumen sorteras efter år */
 } Track;
 
 enum { MUSIC_STOPPED, MUSIC_PLAYING, MUSIC_PAUSED };
 
 /* Laddar avkodarmodulerna och startar spelartråden, som först läser in låtlistan
- * i bakgrunden (sorterad efter artist, album, spår, titel). */
+ * i bakgrunden (sorterad efter albumartist, år, album, spår, titel). */
 void music_init(void);
 /* Stoppar uppspelningen, tråden och frigör allt (även låtlistan). */
 void music_term(void);

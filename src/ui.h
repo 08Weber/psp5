@@ -57,11 +57,15 @@ typedef struct {
     int music_sel;
     float music_scroll;
     int music_target;
-    int music_view;      /* 0 = låtlista, 1 = albumlista */
+    int music_view;      /* 0 = låtlista, 1 = albumlista, 2 = artistlista (△ växlar i den ordningen) */
     int music_album;     /* 0 = alla låtar, >0 = valt album */
-    int album_sel;
-    float album_scroll;
+    int music_artist;    /* 0 = alla, >0 = vald artist: albumlistan och "Alla låtar" gäller bara den */
+    int album_sel;       /* album som i music_album */
+    float album_scroll;  /* i rader */
     int album_target;
+    int artist_sel;      /* som music_artist */
+    float artist_scroll;
+    int artist_target;
     int seek_dir;        /* ← / → som hålls i musikfliken: -1/1, 0 = ingen */
     int seeking;         /* hållen länge nog: spolar i stället för att byta låt */
     float seek_held, seek_pos;

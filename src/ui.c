@@ -519,6 +519,8 @@ static void utf8_pop(char *s)
     s[n] = 0;
 }
 
+enum { MEDIA_SENSME = 3, MEDIA_N }; /* Media-raden: Musik, Bilder, Videor, SensMe */
+
 static int label_key(const Ui *ui)
 {
     if (ui->tab == TAB_GAMES && view(ui)->count && ui->sel[TAB_GAMES] == view(ui)->count)
@@ -540,8 +542,8 @@ static void fit_label(Ui *ui)
         return;
     }
     if (ui->tab == TAB_MEDIA) {
-        static const StrId media_names[3] = { S_TAB_MUSIC, S_TAB_PICTURES, S_TAB_VIDEO };
-        int m = clampf(ui->sel[TAB_MEDIA], 0, 2);
+        static const StrId media_names[MEDIA_N] = { S_TAB_MUSIC, S_TAB_PICTURES, S_TAB_VIDEO, S_TAB_SENSME };
+        int m = clampf(ui->sel[TAB_MEDIA], 0, MEDIA_N - 1);
         ui->label_size = 0.78f;
         snprintf(ui->label, sizeof(ui->label), "%s", L(media_names[m]));
         return;
@@ -998,11 +1000,13 @@ static void update_cover(Ui *ui, float dt)
         ui->cover_fade = clampf(ui->cover_fade + dt * 4, 0, 1);
 }
 
-/* Album: låtlistan är sorterad efter artist och album, så ett album är en följd låtar med
- * samma albumnamn. shortcut: samlingsskivor med flera artister blir flera album – slå ihop
- * dem om någon saknar det. s_alb_first[k] = första låten i album k, s_alb_first[s_nalb] = antalet. */
+/* Album och artister: låtlistan är sorterad efter albumartist, år och album, så ett album är en följd
+ * låtar med samma albumartist och albumnamn, och en artist en följd album. Samlingsskivor med
+ * albumartist ("Various Artists") blir ett album. s_alb_first[k] = första låten i album k,
+ * s_alb_first[s_nalb] = antalet; s_art_first[k] = första albumet hos artist k, s_art_first[s_nart] = s_nalb. */
 #define MAX_ALBUMS 300
 static int s_alb_first[MAX_ALBUMS + 1], s_nalb, s_alb_gen = -1, s_alb_count = -1;
+static int s_art_first[MAX_ALBUMS + 1], s_nart;
 
 static void ensure_albums(void)
 {
@@ -1011,46 +1015,91 @@ static void ensure_albums(void)
         return;
     s_alb_gen = music_generation();
     s_alb_count = n;
-    s_nalb = 0;
+    s_nalb = s_nart = 0;
     const Track *prev = NULL;
     for (int i = 0; i < n && s_nalb < MAX_ALBUMS; i++) {
         const Track *t = music_track(i);
-        if (t && (!prev || strcmp(t->album, prev->album)))
+        if (!t)
+            continue;
+        /* skiftlägesokänsligt som sorteringen, annars delas "ABBA"/"Abba" upp */
+        int new_artist = !prev || strcasecmp(t->album_artist, prev->album_artist);
+        if (new_artist)
+            s_art_first[s_nart++] = s_nalb;
+        if (new_artist || strcasecmp(t->album, prev->album))
             s_alb_first[s_nalb++] = i;
         prev = t;
     }
     s_alb_first[s_nalb] = n;
+    s_art_first[s_nart] = s_nalb;
 }
 
-/* Låtarna som visas: [lo, hi) – alla, eller det valda albumet (music_album 1..s_nalb) */
+/* Albumen hos artist k (1..s_nart), alla om k = 0: album a0+1..a1 (numrerade som music_album) */
+static void artist_albums(int k, int *a0, int *a1)
+{
+    int ok = k >= 1 && k <= s_nart;
+    *a0 = ok ? s_art_first[k - 1] : 0;
+    *a1 = ok ? s_art_first[k] : s_nalb;
+}
+
+/* Låtarna som visas: [lo, hi) – det valda albumet (music_album 1..s_nalb), annars alla låtar
+ * hos den valda artisten, eller alla */
 static void music_range(const Ui *ui, int *lo, int *hi)
 {
     ensure_albums();
-    int k = ui->music_album;
-    *lo = k >= 1 && k <= s_nalb ? s_alb_first[k - 1] : 0;
-    *hi = k >= 1 && k <= s_nalb ? s_alb_first[k] : music_count();
+    int k = ui->music_album, a0, a1;
+    if (k >= 1 && k <= s_nalb) {
+        *lo = s_alb_first[k - 1];
+        *hi = s_alb_first[k];
+        return;
+    }
+    artist_albums(ui->music_artist, &a0, &a1);
+    *lo = s_alb_first[a0];
+    *hi = s_alb_first[a1];
+}
+
+/* låter rad sel (0..rows-1) synas: target är översta raden, scroll glider dit */
+static void follow(int sel, int *target, float *scroll, float dt)
+{
+    if (sel < *target)
+        *target = sel;
+    if (sel > *target + MROWS - 1)
+        *target = sel - (MROWS - 1);
+    *scroll = approach(*scroll, *target, 14.0f, dt);
 }
 
 /* Musikfliken: ↑↓ väljer, ✕ spelar eller pausar, □ blanda, ← → föregående/nästa låt,
- * △ albumlistan (✕ väljer album, ○ tillbaka) */
+ * △ växlar låtar → album → artister (✕ väljer, ○ tillbaka ett steg). En artist visar sina album
+ * efter år, ett album sina låtar efter spårnummer (#53). */
 static void update_music(Ui *ui, const UiInput *in, float dt)
 {
-    int n = music_count(), lo, hi;
+    int n = music_count(), lo, hi, a0, a1;
     music_range(ui, &lo, &hi);
-    if (ui->music_album > s_nalb) /* listan har lästs om */
+    if (ui->music_artist > s_nart) /* listan har lästs om */
+        ui->music_artist = ui->music_album = 0;
+    if (ui->music_album > s_nalb)
         ui->music_album = 0;
-    if (ui->album_sel > s_nalb)
+    if (ui->artist_sel > s_nart)
+        ui->artist_sel = 0;
+    artist_albums(ui->music_artist, &a0, &a1);
+    if (ui->album_sel && (ui->album_sel <= a0 || ui->album_sel > a1))
         ui->album_sel = 0;
     if (ui->music_sel < lo || ui->music_sel >= hi)
         ui->music_sel = lo;
+    int album_row = ui->album_sel ? ui->album_sel - a0 : 0; /* rad 0 = "Alla låtar" */
     UiInput vert = *in; /* ← → ska inte upprepas när de hålls in */
     vert.held &= ~(PSP_CTRL_LEFT | PSP_CTRL_RIGHT);
     vert.lx = 128;
     int move = step_input(ui, &vert, dt, 1) / 2;
-    if (move && ui->music_view) {
-        int next = step_wrap(ui, ui->album_sel, move, s_nalb + 1);
-        if (next != ui->album_sel) {
-            ui->album_sel = next;
+    if (move && ui->music_view == 2) {
+        int next = step_wrap(ui, ui->artist_sel, move, s_nart + 1);
+        if (next != ui->artist_sel) {
+            ui->artist_sel = next;
+            sound_play(SND_MOVE);
+        }
+    } else if (move && ui->music_view) {
+        int next = step_wrap(ui, album_row, move, a1 - a0 + 1);
+        if (next != album_row) {
+            ui->album_sel = next ? a0 + next : 0;
             sound_play(SND_MOVE);
         }
     } else if (move && hi > lo) {
@@ -1064,9 +1113,12 @@ static void update_music(Ui *ui, const UiInput *in, float dt)
         return;
     u32 back_btn = ui->confirm_circle ? PSP_CTRL_CROSS : PSP_CTRL_CIRCLE;
     if (in->pressed & back_btn) {
-        if (ui->music_view) { /* albumlistan → låtlistan */
+        if (ui->music_view == 1 && ui->music_artist) { /* en artists album → artistlistan */
+            ui->music_view = 2;
+            ui->artist_sel = ui->music_artist;
+        } else if (ui->music_view) { /* album- eller artistlistan → låtlistan */
             ui->music_view = 0;
-        } else if (ui->music_album) { /* ett album → albumlistan */
+        } else if (ui->music_album || ui->music_artist) { /* ett album eller en artist → albumlistan */
             ui->music_view = 1;
             ui->album_sel = ui->music_album;
         } else {
@@ -1078,8 +1130,9 @@ static void update_music(Ui *ui, const UiInput *in, float dt)
     if (!n)
         return;
     if (in->pressed & PSP_CTRL_TRIANGLE) {
-        ui->music_view ^= 1;
+        ui->music_view = (ui->music_view + 1) % 3;
         ui->album_sel = ui->music_album;
+        ui->artist_sel = ui->music_artist;
         sound_play(SND_TOGGLE);
     }
     int playing = music_current() >= 0 && music_state() != MUSIC_STOPPED;
@@ -1125,7 +1178,14 @@ static void update_music(Ui *ui, const UiInput *in, float dt)
     }
     u32 confirm = (ui->confirm_circle ? PSP_CTRL_CIRCLE : PSP_CTRL_CROSS) | PSP_CTRL_START;
     if (in->pressed & confirm) {
-        if (ui->music_view) { /* öppnar albumet (0 = alla låtar) */
+        if (ui->music_view == 2) { /* öppnar artistens album (0 = alla album) */
+            ui->music_artist = ui->artist_sel;
+            ui->music_album = ui->album_sel = 0;
+            ui->album_target = 0;
+            ui->album_scroll = 0;
+            ui->music_view = 1;
+            sound_play(SND_SELECT);
+        } else if (ui->music_view) { /* öppnar albumet (0 = alla låtar) */
             ui->music_album = ui->album_sel;
             ui->music_view = 0;
             music_range(ui, &lo, &hi);
@@ -1137,16 +1197,10 @@ static void update_music(Ui *ui, const UiInput *in, float dt)
         else
             music_play(ui->music_sel);
     }
-    if (ui->music_sel < ui->music_target)
-        ui->music_target = ui->music_sel;
-    if (ui->music_sel > ui->music_target + MROWS - 1)
-        ui->music_target = ui->music_sel - (MROWS - 1);
-    ui->music_scroll = approach(ui->music_scroll, ui->music_target, 14.0f, dt);
-    if (ui->album_sel < ui->album_target)
-        ui->album_target = ui->album_sel;
-    if (ui->album_sel > ui->album_target + MROWS - 1)
-        ui->album_target = ui->album_sel - (MROWS - 1);
-    ui->album_scroll = approach(ui->album_scroll, ui->album_target, 14.0f, dt);
+    follow(ui->music_sel, &ui->music_target, &ui->music_scroll, dt);
+    artist_albums(ui->music_artist, &a0, &a1); /* artisten kan just ha valts */
+    follow(ui->album_sel ? ui->album_sel - a0 : 0, &ui->album_target, &ui->album_scroll, dt);
+    follow(ui->artist_sel, &ui->artist_target, &ui->artist_scroll, dt);
 }
 
 /* --- bildfliken (TAB_PICTURES) --- */
@@ -2092,11 +2146,11 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
     u32 confirm = (ui->confirm_circle ? PSP_CTRL_CIRCLE : PSP_CTRL_CROSS) | PSP_CTRL_START;
     u32 back_btn = ui->confirm_circle ? PSP_CTRL_CROSS : PSP_CTRL_CIRCLE;
 
-    /* Media-raden: 3 kort (Music, Pictures, Videos) */
+    /* Media-raden: 4 kort (Music, Pictures, Videos, SensMe) */
     if (ui->tab == TAB_MEDIA && !overlay) {
         int move_m = step_input(ui, in, dt, 0);
         if (move_m) {
-            int next = (ui->sel[TAB_MEDIA] + move_m + 3) % 3;
+            int next = (ui->sel[TAB_MEDIA] + move_m + MEDIA_N) % MEDIA_N;
             if (next != ui->sel[TAB_MEDIA]) {
                 int wrapped = abs(next - ui->sel[TAB_MEDIA]) > 1;
                 ui->sel[TAB_MEDIA] = next;
@@ -2106,9 +2160,16 @@ int ui_update(Ui *ui, const UiInput *in, float dt)
                 sound_play(SND_MOVE);
             }
         }
-        if ((in->pressed & confirm) && ui->intro >= 1) {
-            static const int media_tabs[3] = { TAB_MUSIC, TAB_PICTURES, TAB_VIDEO };
-            switch_tab(ui, media_tabs[(int)clampf(ui->sel[TAB_MEDIA], 0, 2)]);
+        if ((in->pressed & confirm) && ui->intro >= 1 && ui->cc_leave <= 0) {
+            static const int media_tabs[MEDIA_N - 1] = { TAB_MUSIC, TAB_PICTURES, TAB_VIDEO };
+            int m = clampf(ui->sel[TAB_MEDIA], 0, MEDIA_N - 1);
+            if (m == MEDIA_SENSME) { /* SensMe finns bara i XMB:s Musik – psp5 kan inte öppna den direkt */
+                ui->cc_action = SA_XMB;
+                ui->cc_leave = 0.001f; /* tona till svart, sedan UI_ACTION (update_cc) */
+                sound_play(SND_SELECT);
+            } else {
+                switch_tab(ui, media_tabs[m]);
+            }
         }
     }
 
@@ -2712,7 +2773,7 @@ static void draw_details(Ui *ui)
     text_draw(mx + 19, my + 4.5f, 0.6f, 0, with_alpha(TEXT_MAIN, oa), ALIGN_LEFT, L(S_OPTIONS));
 }
 
-/* Media-raden: tre PS5-kort för Musik, Bilder och Videor */
+/* Media-raden: PS5-kort för Musik, Bilder, Videor och SensMe (XMB) */
 static void draw_media_card(int kind, float x, float y, float w, float h, float focus, float alpha)
 {
     float r = lerpf(5.0f, BIG_R, (w - SMALL_W) / (BIG_W - SMALL_W));
@@ -2732,6 +2793,11 @@ static void draw_media_card(int kind, float x, float y, float w, float h, float 
         gfx_circle(cx - 5.5f * s, cy - 2.8f * s, 2.6f * s, ic);
         float m[6] = { cx - 7.5f * s, cy + 7.0f * s, cx + 2.2f * s, cy - 2.2f * s, cx + 10.5f * s, cy + 7.0f * s };
         gfx_fan(cx + 2.0f * s, cy + 4.0f * s, m, 3, ic);
+    } else if (kind == MEDIA_SENSME) { /* SensMe: fem staplar som en equalizer */
+        static const float bars[5] = { 9.0f, 17.0f, 24.0f, 14.0f, 19.0f };
+        for (int i = 0; i < 5; i++)
+            gfx_round_rect(cx + (i - 2) * 6.5f * s - 2.2f * s, cy + 12.0f * s - bars[i] * s, 4.4f * s, bars[i] * s,
+                           2.2f * s, ic);
     } else { /* Videor: filmruta med play-triangel */
         gfx_round_rect(cx - 15.5f * s, cy - 11.5f * s, 31.0f * s, 23.0f * s, 4.0f * s, ic);
         gfx_round_rect(cx - 12.5f * s, cy - 8.5f * s, 25.0f * s, 17.0f * s, 2.2f * s, hole);
@@ -2747,7 +2813,7 @@ static void draw_media_row(Ui *ui)
     float row_alpha = ui->intro * smooth(ui->tab_anim);
     int nearest = (int)floorf(ui->pos + 0.5f);
     for (int pass = 0; pass < 2; pass++) {
-        for (int p = 2; p >= 0; p--) {
+        for (int p = MEDIA_N - 1; p >= 0; p--) {
             if ((p == nearest) != (pass == 1))
                 continue;
             float d = p - ui->pos;
@@ -2763,15 +2829,17 @@ static void draw_media_row(Ui *ui)
     text_draw(SMALL_X + (1 - la) * 8, LABEL_Y, ui->label_size, 0, with_alpha(TEXT_MAIN, la * row_alpha),
               ALIGN_LEFT, ui->label);
 
-    static const char *const badges[3] = { "MP3", "IMG", "VIDEO" };
-    int counts[3] = { music_count(), s_npics, s_nvids };
-    int sel = clampf(ui->sel[TAB_MEDIA], 0, 2);
+    static const char *const badges[MEDIA_N] = { "MP3", "IMG", "VIDEO", "XMB" };
+    int counts[MEDIA_N] = { music_count(), s_npics, s_nvids, 0 };
+    int sel = clampf(ui->sel[TAB_MEDIA], 0, MEDIA_N - 1);
     const char *badge = badges[sel];
     float bw = text_width(0.5f, 1, badge) + 12, y = 206;
     gfx_round_rect(MARGIN, y, bw, 15, 3, with_alpha(LIGHT, 0.92f * row_alpha));
     text_draw(MARGIN + bw / 2, y + 11, 0.5f, 1, with_alpha(DARK, row_alpha), ALIGN_CENTER, badge);
-    char cnt[32];
-    if (sel > 0 && media_loading())
+    char cnt[64]; /* S_SENSME_HINT på ryska/japanska är ~45 byte UTF-8 */
+    if (sel == MEDIA_SENSME) /* var SensMe finns i XMB, i stället för ett antal */
+        snprintf(cnt, sizeof(cnt), "%s", L(S_SENSME_HINT));
+    else if (sel > 0 && media_loading())
         snprintf(cnt, sizeof(cnt), "...");
     else
         snprintf(cnt, sizeof(cnt), "%d", counts[sel]);
@@ -3001,43 +3069,67 @@ static void draw_shuffle(float cx, float cy, u32 c)
     gfx_fan(cx + 5.7f, cy + 5, dn, 3, c);
 }
 
-/* Albumlistan i musikfliken: först "Alla låtar", sedan ett album per rad (namn, artist · antal) */
-static void draw_album_rows(Ui *ui, float a, float slide, float lw)
+/* Album- och artistlistan i musikfliken. Album: först "Alla låtar", sedan ett album per rad
+ * (namn, albumartist · år · antal låtar). Artister: först "Alla album", sedan en artist per rad
+ * (namn, antal album). */
+static void draw_browse_rows(Ui *ui, float a, float slide, float lw)
 {
     static RowCache cache[MROWS + 3];
-    static int cache_gen = -1, cache_n = -1;
+    static int cache_gen = -1, cache_n = -1, cache_view = -1, cache_artist = -1;
     static const char *cache_lang;
-    if (cache_gen != s_alb_gen || cache_n != s_alb_count || cache_lang != L(S_ALL_TRACKS)) {
+    int artists = ui->music_view == 2, a0, a1;
+    if (cache_gen != s_alb_gen || cache_n != s_alb_count || cache_lang != L(S_ALL_TRACKS) ||
+        cache_view != ui->music_view || cache_artist != ui->music_artist) {
         for (int i = 0; i < MROWS + 3; i++)
             cache[i].idx = -1;
         cache_gen = s_alb_gen;
         cache_n = s_alb_count;
         cache_lang = L(S_ALL_TRACKS);
+        cache_view = ui->music_view;
+        cache_artist = ui->music_artist;
     }
-    int first = (int)floorf(ui->album_scroll), last = first + MROWS;
-    for (int i = first < 0 ? 0 : first; i <= last && i <= s_nalb; i++) {
-        float y = MLIST_Y + (i - ui->album_scroll) * MROW_H + slide;
+    artist_albums(ui->music_artist, &a0, &a1);
+    int rows = artists ? s_nart + 1 : a1 - a0 + 1;
+    int sel = artists ? ui->artist_sel : ui->album_sel ? ui->album_sel - a0 : 0;
+    int cur = ui->music_artist; /* raden med noten i temats färg: det som låtlistan visar */
+    if (!artists)
+        cur = !ui->music_album ? 0 : ui->music_album > a0 && ui->music_album <= a1 ? ui->music_album - a0 : -1;
+    float scroll = artists ? ui->artist_scroll : ui->album_scroll;
+    int first = (int)floorf(scroll), last = first + MROWS;
+    for (int i = first < 0 ? 0 : first; i <= last && i < rows; i++) {
+        float y = MLIST_Y + (i - scroll) * MROW_H + slide;
         RowCache *c = &cache[i % (MROWS + 3)];
         if (c->idx != i) {
-            const Track *t = i ? music_track(s_alb_first[i - 1]) : NULL;
-            int cnt = i ? s_alb_first[i] - s_alb_first[i - 1] : s_alb_count;
             char sub[96];
-            if (t)
-                snprintf(sub, sizeof(sub), "%s  ·  %d", t->artist[0] ? t->artist : L(S_UNKNOWN_ARTIST), cnt);
-            else
-                snprintf(sub, sizeof(sub), "%d", cnt);
-            /* låtar direkt i MUSIC-mappen har inget album */
-            text_ellipsis(c->title, sizeof(c->title), !t ? L(S_ALL_TRACKS) : t->album[0] ? t->album : L(S_TAB_MUSIC),
-                          0.6f, lw - 30);
+            const char *title;
+            if (artists) {
+                const Track *t = i ? music_track(s_alb_first[s_art_first[i - 1]]) : NULL;
+                snprintf(sub, sizeof(sub), "%d", i ? s_art_first[i] - s_art_first[i - 1] : s_nalb);
+                title = !t ? L(S_ALL_ALBUMS) : t->album_artist[0] ? t->album_artist : L(S_UNKNOWN_ARTIST);
+            } else {
+                int k = i ? a0 + i : 0;
+                const Track *t = k ? music_track(s_alb_first[k - 1]) : NULL;
+                int cnt = k ? s_alb_first[k] - s_alb_first[k - 1] : s_alb_first[a1] - s_alb_first[a0];
+                const char *who = t && t->album_artist[0] ? t->album_artist : L(S_UNKNOWN_ARTIST);
+                if (t && t->year)
+                    snprintf(sub, sizeof(sub), "%s  ·  %d  ·  %d", who, t->year, cnt);
+                else if (t)
+                    snprintf(sub, sizeof(sub), "%s  ·  %d", who, cnt);
+                else
+                    snprintf(sub, sizeof(sub), "%d", cnt);
+                /* låtar direkt i MUSIC-mappen har inget album */
+                title = !t ? L(S_ALL_TRACKS) : t->album[0] ? t->album : L(S_TAB_MUSIC);
+            }
+            text_ellipsis(c->title, sizeof(c->title), title, 0.6f, lw - 30);
             text_ellipsis(c->sub, sizeof(c->sub), sub, 0.46f, lw - 30);
             c->idx = i;
         }
-        int selected = i == ui->album_sel;
+        int selected = i == sel;
         if (selected)
             gfx_round_rect(MARGIN - 6, y, lw + 12, MROW_H - 2, 7, with_alpha(LIGHT, 0.93f * a));
         u32 main = selected ? with_alpha(DARK, a) : with_alpha(TEXT_MAIN, a);
         u32 dim = selected ? RGBA(70, 72, 80, (int)(255 * a)) : with_alpha(TEXT_DIM, a);
-        draw_note(MARGIN + 7, y + 12, 13, i == ui->music_album ? with_alpha(theme_cur()->accent, a) : dim);
+        draw_note(MARGIN + 7, y + 12, 13, i == cur ? with_alpha(theme_cur()->accent, a) : dim);
         text_draw(MARGIN + 20, y + 11.5f, 0.6f, 0, main, ALIGN_LEFT, c->title);
         text_draw(MARGIN + 20, y + 22, 0.46f, 0, dim, ALIGN_LEFT, c->sub);
     }
@@ -3132,7 +3224,7 @@ static void draw_music(Ui *ui)
     int lo, hi;
     music_range(ui, &lo, &hi);
     if (ui->music_view)
-        draw_album_rows(ui, a, slide, lw);
+        draw_browse_rows(ui, a, slide, lw);
     int first = (int)floorf(ui->music_scroll), last = first + MROWS;
     for (int i = first; !ui->music_view && i <= last && i < hi; i++) {
         if (i < lo)
@@ -3178,8 +3270,10 @@ static void draw_music(Ui *ui)
     x += text_width(0.56f, 0, L(S_SHUFFLE)) + 12;
     gfx_button(x + 6.5f, y, 6.5f, BTN_TRIANGLE, with_alpha(LIGHT, 0.9f * a), with_alpha(DARK, a));
     x += 17;
-    text_draw(x, y + 4.5f, 0.56f, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, L(S_ALBUMS));
-    x += text_width(0.56f, 0, L(S_ALBUMS)) + 12;
+    static const StrId next_view[3] = { S_ALBUMS, S_ARTISTS, S_TRACKS }; /* dit △ leder */
+    const char *tri = L(next_view[ui->music_view % 3]);
+    text_draw(x, y + 4.5f, 0.56f, 0, with_alpha(TEXT_MAIN, a), ALIGN_LEFT, tri);
+    x += text_width(0.56f, 0, tri) + 12;
     float l[6] = { x, y, x + 6, y - 4.5f, x + 6, y + 4.5f };
     gfx_fan(x + 3, y, l, 3, with_alpha(LIGHT, 0.9f * a));
     float r[6] = { x + 15, y, x + 9, y - 4.5f, x + 9, y + 4.5f };

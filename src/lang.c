@@ -487,6 +487,17 @@ static const char *const T[S_COUNT][NL] = {
                          "Impossible de lancer la vidéo", "No se pudo iniciar el vídeo", "Impossibile avviare il video",
                          "Kan de video niet starten", "Não foi possível iniciar o vídeo", "Не удалось запустить видео",
                          "ビデオを開始できませんでした" },
+    [S_TAB_SENSME] = { "SensMe channels", "SensMe-kanaler", "SensMe-Kanäle", "Canaux SensMe", "Canales SensMe",
+                       "Canali SensMe", "SensMe-kanalen", "Canais SensMe", "Каналы SensMe", "SensMe チャンネル" },
+    [S_SENSME_HINT] = { "Opens in the XMB: Music", "Öppnas i XMB: Musik", "Öffnet im XMB: Musik",
+                        "S'ouvre dans le XMB : Musique", "Se abre en el XMB: Música", "Si apre nell'XMB: Musica",
+                        "Opent in de XMB: Muziek", "Abre no XMB: Música", "Открывается в XMB: Музыка",
+                        "XMBのミュージックで開きます" },
+    [S_ARTISTS] = { "Artists", "Artister", "Künstler", "Artistes", "Artistas", "Artisti", "Artiesten", "Artistas",
+                    "Исполнители", "アーティスト" },
+    [S_ALL_ALBUMS] = { "All albums", "Alla album", "Alle Alben", "Tous les albums", "Todos los álbumes",
+                       "Tutti gli album", "Alle albums", "Todos os álbuns", "Все альбомы", "すべてのアルバム" },
+    [S_TRACKS] = { "Tracks", "Låtar", "Titel", "Titres", "Pistas", "Brani", "Nummers", "Faixas", "Треки", "曲" },
 };
 
 static const char *const NAMES[LANG_COUNT] = { "", "English", "Svenska", "Deutsch", "Français", "Español",

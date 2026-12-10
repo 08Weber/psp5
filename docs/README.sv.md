@@ -15,10 +15,18 @@ startar PSP:n direkt i psp5 i stället för XMB.
 - **Tillbaka till arkMenu:** kopiera `ARK_01234/VBOOT_ARKMENU.PBP` till `VBOOT.PBP` (kopia finns även i `backup/`).
 - En ARK-uppdatering kan skriva över `VBOOT.PBP` – kopiera då in `dist/PSP/GAME/PSP5/EBOOT.PBP` som `VBOOT.PBP` igen.
 
-## Version 2.1.5
+## Version 2.2.0
 
-Buggfix efter 2.1.4 (issue #52).
+Önskemål och buggfix efter 2.1.4 (issues #51, #52, #53). 2.1.5 släpptes aldrig – dess fix finns här.
 
+- **Artister i Musik (#53):** △ växlar låtar → album → artister. En artist visar sina album efter utgivningsår
+  (okänt år sist), ett album sina låtar efter spårnummer, som i PowerAmp. Låtlistan sorteras efter albumartist, år,
+  album och spår. Albumartist läses ur `TPE2`/`TP2` och M4A:s `aART` (annars artisten), år ur `TYER`/`TDRC`/`TYE`,
+  ID3v1 och M4A:s `©day`. Albumartisten håller ihop samlingsskivor ("Various Artists"), och album med samma namn
+  hos två artister blir inte längre ett. ○ går tillbaka ett steg: från ett album till albumlistan, från en
+  artists albumlista till artistlistan.
+- **SensMe-kanaler (#51):** fjärde kortet i Media. ✕ går till XMB, där kanalerna finns under Musik – psp5 kan inte
+  öppna dem direkt.
 - **Översatta spel hängde sig på första laddningsskärmen (#52):** psp5 startade `PSP_GAME/SYSDIR/BOOT.BIN` när den
   inte var tom. XMB och ARK:s arkMenu startar alltid `EBOOT.BIN` (eller `EBOOT.OLD` om ISO:n är patchad).
   Fan-översättningar patchar ofta bara `EBOOT.BIN`, så psp5 startade det oöversatta originalet tillsammans med de
