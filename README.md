@@ -260,3 +260,5 @@ GPL-3.0. See [LICENSE](LICENSE).
 
 psp5 is an unofficial fan project by 08Weber. It is not affiliated with or endorsed by Sony Interactive
 Entertainment. "PSP", "PS5" and "PlayStation" are trademarks of Sony Interactive Entertainment Inc.
+The game artwork in the screenshots belongs to its owners and only shows how psp5 looks with your own games;
+none of it ships with psp5.
