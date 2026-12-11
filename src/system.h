@@ -3,6 +3,7 @@
 #define SYSTEM_H
 
 #include <psptypes.h>
+#include <psprtc.h>
 
 /* Lagringen psp5 startades från: "ms0:" eller "ef0:" (PSP Go:s internminne) */
 extern char g_root[5];
@@ -56,6 +57,8 @@ int sys_brightness(void);
 /* Ställer in nivå 1–4 och returnerar den nivå som sedan gäller (systemet kan neka en nivå),
  * -1 = går inte. */
 int sys_set_brightness(int level);
+/* Ställer systemklockan till lokal tid (systemets tidszon och sommartid). <0 = gick inte (ingen ARK). */
+int sys_set_clock(const ScePspDateTime *local);
 
 int sys_usb_start(void);
 void sys_usb_stop(void);
