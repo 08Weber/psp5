@@ -210,7 +210,8 @@ over to the results.
 - **Covers.** psp5 uses each game's own icon and artwork automatically. For your own covers, a small tool for
   your computer prepares them. See [Covers in INSTALL.md](INSTALL.md#covers).
 - **Categories.** Folders in `ISO` and `PSP/GAME` become categories (see [Games and the Library](#games-and-the-library)). A folder
-  with a single game isn't a category unless its name starts with `g_` or `s_`. The prefix isn't shown.
+  with a single game isn't a category unless its name starts with `g_` or `s_`. The prefix isn't shown. Folders with
+  the same name count as one category, wherever they are: `ISO`, `PSP/GAME`, memory stick or PSP Go storage.
 - **Wallpaper.** Any JPEG or PNG in `PICTURE`, under *Settings → Theme → Wallpaper*. You can also press ✕ on a
   picture in the file manager, and ✕ again to make it your wallpaper.
 - **Boot straight into psp5.** Replace ARK's Custom Launcher with psp5, as described in [INSTALL.md](INSTALL.md).
@@ -220,7 +221,7 @@ over to the results.
 - **Hold SELECT while the PSP starts.** ARK then skips its settings and you land in the normal XMB.
 - **psp5 looks after itself.** If a start doesn't finish (the PSP froze or was switched off while psp5 was
   starting), the next start is a *safe start* without the startup screen, music and UMD. If that doesn't finish
-  either, psp5 sends the PSP to the XMB, so it can't get stuck.
+  either and your PSP boots straight into psp5, psp5 sends it to the XMB, so it can't get stuck.
 - **L + R + START + ↓** always quits a game. That one is built into ARK.
 - For a HOME menu that doesn't respond inside a game, a missing game, wrong pictures and more, see *Help!* in
   [INSTALL.md](INSTALL.md).

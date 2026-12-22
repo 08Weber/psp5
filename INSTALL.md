@@ -10,10 +10,10 @@ Not sure which ARK you have? In the XMB, press **SELECT**. ARK's menu shows *ARK
 
 | Your PSP | Download this |
 |---|---|
-| PSP-1000, 2000 or 3000 with **ARK-5** | `psp5-v2.2.0-ARK5.zip` |
-| PSP-1000, 2000 or 3000 with **ARK-4** | `psp5-v2.2.0-ARK4.zip` |
-| **PSP Go** with **ARK-5** | `psp5-v2.2.0-PSPGo-ARK5.zip` |
-| **PSP Go** with **ARK-4** | `psp5-v2.2.0-PSPGo-ARK4.zip` |
+| PSP-1000, 2000 or 3000 with **ARK-5** | `psp5-v2.2.1-ARK5.zip` |
+| PSP-1000, 2000 or 3000 with **ARK-4** | `psp5-v2.2.1-ARK4.zip` |
+| **PSP Go** with **ARK-5** | `psp5-v2.2.1-PSPGo-ARK5.zip` |
+| **PSP Go** with **ARK-4** | `psp5-v2.2.1-PSPGo-ARK4.zip` |
 
 You'll find them under [Releases](../../releases). Unzip the one you downloaded.
 
@@ -36,7 +36,8 @@ That's it! The first start takes a moment while psp5 finds your games. After tha
 Then *Custom Launcher* in the XMB opens psp5, and your PSP can start straight into psp5.
 
 1. Connect the PSP with USB and open `PSP/SAVEDATA/ARK_01234/`.
-2. Rename the `VBOOT.PBP` that's there to `VBOOT_ARKMENU.PBP`. That keeps ARK's own menu as a backup.
+2. Rename the `VBOOT.PBP` that's there to `VBOOT_ARKMENU.PBP`. That keeps ARK's own menu as a backup. No
+   `VBOOT.PBP`? That's normal if ARK was installed without its own menu, for example with *ARK_UPDATE*. Go on to step 3.
 3. Copy `VBOOT.PBP` from the zip's `ARK_LAUNCHER` folder into `ARK_01234`.
 4. In psp5, press △ → *psp5* → turn on *Boot into psp5*, then restart the PSP.
 
@@ -89,7 +90,8 @@ If you replaced ARK's Custom Launcher with psp5 (see above), copy `ARK_LAUNCHER/
 - **Wrong or missing pictures?** △ → *psp5* → *Clear image cache*.
 - **A setting didn't change anything?** CPU speed, plugins and other ARK settings need a restart.
 - **psp5 says "Safe start"?** The last start didn't finish, for example because the PSP froze. psp5 then starts
-  without the startup screen and music. If that fails as well, the PSP goes to the XMB, so it can't get stuck.
+  without the startup screen and music. If that fails as well and your PSP boots straight into psp5, it goes to the
+  XMB, so it can't get stuck.
 - **The HOME menu doesn't react in a game?** That menu belongs to the PSP and ARK, not psp5. Turn your plugins off
   (△ → *Plugins*) and restart. To leave a game anyway, press **L + R + START + ↓** together.
 - **Want ARK's own menu back?** In `PSP/SAVEDATA/ARK_01234/`, delete `VBOOT.PBP` and rename

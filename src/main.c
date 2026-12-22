@@ -42,8 +42,8 @@ PSP_HEAP_SIZE_KB(-7168);
 #define INGAME_MARK s_ingame_mark
 /* Startskydd: filen finns medan psp5 startar och tas bort när menyn har gått en stund.
  * Blir den kvar har psp5 hängt sig eller kraschat under starten. Då blir nästa start
- * felsäker, och som ARK:s launcher går psp5 efter två sådana starter i rad direkt
- * till XMB – så att PSP:n aldrig fastnar i en start som inte fungerar. */
+ * felsäker, och med autostart (ARK:s launcherläge) går psp5 efter två sådana starter i rad
+ * direkt till XMB – så att PSP:n aldrig fastnar i en start som inte fungerar. */
 #define START_MARK s_start_mark
 #define START_OK_AFTER 5.0f /* sekunder i menyn innan starten räknas som klar */
 
@@ -500,9 +500,10 @@ int main(int argc, char *argv[])
     sys_home_init(); /* HOME öppnar Control Center (behöver ARK) */
     testrun_init();
 
-    if (failed >= 2 && sys_is_launcher() && sys_has_ark()) {
+    if (failed >= 2 && sys_is_launcher() && sys_has_ark() && sys_pause_launcher()) {
         /* Två starter i rad har inte blivit klara: lämna PSP:n till XMB. Nästa start
-         * som launcher blir felsäker (inte XMB direkt igen). */
+         * som launcher blir felsäker (inte XMB direkt igen). Är launcherläget av valdes psp5 för
+         * hand i XMB: då blir det en felsäker start i stället för tyst tillbaka dit (issue #55). */
         start_write(1);
         sys_exit_xmb();
         sceKernelExitGame();

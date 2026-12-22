@@ -15,6 +15,19 @@ startar PSP:n direkt i psp5 i stället för XMB.
 - **Tillbaka till arkMenu:** kopiera `ARK_01234/VBOOT_ARKMENU.PBP` till `VBOOT.PBP` (kopia finns även i `backup/`).
 - En ARK-uppdatering kan skriva över `VBOOT.PBP` – kopiera då in `dist/PSP/GAME/PSP5/EBOOT.PBP` som `VBOOT.PBP` igen.
 
+## Version 2.2.1
+
+Buggfix efter 2.2.0 (issue #58, och en del av #55).
+
+- **Spel saknades i sin kategori (#58, #47):** en mapp med ett enda spel räknas inte som kategori, men psp5 räknade
+  spelen i varje mapp för sig. Låg ett spel ensamt i `ef0:/PSP/GAME/Racing` medan resten låg i `ms0:/PSP/GAME/Racing`
+  eller `ISO/Racing` tappade det sin kategori och syntes bara under Alla. Nu räknas mappar med samma namn ihop, i `ISO`
+  och `PSP/GAME` på båda lagringarna, oavsett stora och små bokstäver. Test: `sh tools/tests/scan/run.sh`.
+- **Startskyddet skickade tyst till XMB (#55):** efter två avbrutna starter gick psp5 som launcher direkt till XMB, även
+  när autostarten var av och man själv valde Custom Launcher. Nu gör det så bara när autostarten är på (då behövs det
+  för att bryta en startslinga). Är den av blir det en felsäker start. Varför autostarten gav svart skärm på en
+  PSP-3000 med ARK 5.3.0 är inte utrett, så #55 är fortfarande öppen.
+
 ## Version 2.2.0
 
 Önskemål och buggfix efter 2.1.4 (issues #51, #52, #53). 2.1.5 släpptes aldrig – dess fix finns här.

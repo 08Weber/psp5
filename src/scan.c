@@ -58,7 +58,7 @@ static Entry *add_entry(EntryList *list)
 
 static u32 pack_time(const ScePspDateTime *t)
 {
-    return ((t->year - 1980) << 26) | (t->month << 22) | (t->day << 17) |
+    return ((u32)(t->year - 1980) << 26) | (t->month << 22) | (t->day << 17) |
            (t->hour << 12) | (t->minute << 6) | t->second;
 }
 
@@ -396,16 +396,17 @@ void scan_all(EntryList *list, const char *self_path, const char *cache_file, Sc
     if (cache_file && s.parsed > 0)
         save_cache(list, cache_file);
     /* En mapp med ett enda spel (t.ex. ISO/<spelets namn>/spel.iso, en mapp per spel) är ingen
-     * kategori – om den inte har prefixet g_, s_ eller CAT_. Före sorteringen ligger spelen i en
-     * mapp intill varandra. */
-    for (int i = 0; i < list->count;) {
+     * kategori – om den inte har prefixet g_, s_ eller CAT_. Samma mappnamn i ISO och PSP/GAME, på
+     * ms0: och ef0:, är samma kategori: då räknas spelen ihop (issue #47, #58). */
+    for (int i = 0; i < list->count; i++) {
         char *cat = list->items[i].category;
-        int n = 1;
-        while (i + n < list->count && !strcmp(list->items[i + n].category, cat))
-            n++;
-        if (n == 1 && cat[0] && strncasecmp(cat, "g_", 2) && strncasecmp(cat, "s_", 2) && strncasecmp(cat, "CAT_", 4))
+        if (!cat[0] || !strncasecmp(cat, "g_", 2) || !strncasecmp(cat, "s_", 2) || !strncasecmp(cat, "CAT_", 4))
+            continue;
+        int j = 0;
+        while (j < list->count && (j == i || strcasecmp(list->items[j].category, cat)))
+            j++;
+        if (j == list->count)
             cat[0] = 0;
-        i += n;
     }
     if (list->count > 1)
         qsort(list->items, list->count, sizeof(Entry), compare_title);

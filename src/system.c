@@ -215,19 +215,21 @@ static void settings_path(char *path, int size)
 
 /* ARK läser SETTINGS.TXT vid varje omstart och slår då på launcherläget igen, så
  * en utgång till XMB hamnar annars i psp5 direkt. Pausa läget i filen och lämna en
- * markering – nästa gång psp5 startas (från XMB) slås det på igen. */
-static void pause_launcher(void)
+ * markering – nästa gång psp5 startas (från XMB) slås det på igen.
+ * Returnerar 1 om läget var på och nu är avstängt. */
+int sys_pause_launcher(void)
 {
     char path[200];
     settings_path(path, sizeof(path));
     if (!arkcfg_load(path) || !g_cfw.launcher)
-        return;
+        return 0;
     g_cfw.launcher = 0;
     if (!arkcfg_save(path))
-        return;
+        return 0;
     SceUID fd = sceIoOpen(paused_mark(), PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (fd >= 0)
         sceIoClose(fd);
+    return 1;
 }
 
 void sys_resume_launcher(void)
@@ -254,7 +256,7 @@ void sys_exit_xmb(void)
      * Om användaren slog på "Starta psp5 vid uppstart" inifrån appen i PSP/GAME/PSP5
      * och sedan avslutar, ska inställningen inte slås av igen (issue #23). */
     if (s_is_launcher) {
-        pause_launcher();
+        sys_pause_launcher();
         if (s_ark >= 5) {
             /* stäng också av läget i minnet, så att inget i den här sessionen startar launchern.
              * (ARK-4 har en annan SEConfig-layout och läser ändå om SETTINGS.TXT vid omstarten.) */
